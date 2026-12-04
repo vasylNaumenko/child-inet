@@ -1,0 +1,251 @@
+package app.childinet.router
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Ошибка связи с роутером; текст для человека собирает UI по [reason] (с переводом). */
+class RouterException(val reason: Reason, val detail: String? = null, cause: Throwable? = null) :
+    Exception(reason.name + (detail?.let { ": $it" } ?: ""), cause) {
+    enum class Reason {
+        Unreachable, NotTpLink, WrongPassword, LockedOut, Busy, LoginRejected,
+        BadResponse, RouterError, NoPassword, SessionClosed, Protocol,
+    }
+}
+
+data class ProfileDevice(val name: String, val mac: String, val online: Boolean?)
+
+/** Профиль родительского контроля TP-Link; пауза интернета ставится на весь профиль. */
+data class Profile(val id: String, val name: String, val internetBlocked: Boolean?, val devices: List<ProfileDevice>)
+
+data class RouterState(val parentalControlsOn: Boolean?, val profiles: List<Profile>)
+
+/**
+ * Клиент веб-API TP-Link Archer (проверялся по коду AX23 v2, прошивка 1.10.x).
+ * Каждая операция — отдельная сессия: вход → запросы → выход. Роутер держит одного
+ * администратора, так что долгая сессия выкидывала бы человека из веб-интерфейса.
+ */
+class TpLinkClient(host: String, private val password: String) {
+    private val base = "http://" + host.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
+    private val lock = Mutex()
+
+    suspend fun checkLogin() = session { }
+
+    suspend fun state(): RouterState = session {
+        val enabled = runCatching { read(PATROL_ENABLE).opt("enable").asBool() }.getOrNull()
+        RouterState(enabled, parseProfiles(load(PATROL_OWNERS)))
+    }
+
+    suspend fun setInternetBlocked(profileId: String, blocked: Boolean) = session {
+        write(PATROL_BLOCK, listOf("owner_id" to profileId, "internet_blocked" to blocked))
+        Unit
+    }
+
+    suspend fun enableParentalControls() = session {
+        write(PATROL_ENABLE, listOf("enable" to "on"))
+        Unit
+    }
+
+    /** Сырой ответ для отладки протокола из тестов. */
+    internal suspend fun debugCall(path: String, operation: String): String = session {
+        call(path, listOf("operation" to operation)).toString(2)
+    }
+
+    private suspend fun <T> session(block: Session.() -> T): T = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val s = login()
+            try {
+                s.block()
+            } finally {
+                runCatching { s.logout() }
+            }
+        }
+    }
+
+    // ---- вход ----
+
+    private fun login(): Session {
+        val keys = plainPost("/login?form=keys")
+        val pwdKey = keys.optJSONArray("password")?.toRsaKey()
+            ?: throw RouterException(RouterException.Reason.NotTpLink, base)
+        // Как веб-интерфейс: сначала без confirm; если вошёл кто-то ещё — повторяем с confirm=true.
+        return loginAttempt(pwdKey, confirm = false) ?: loginAttempt(pwdKey, confirm = true)
+            ?: throw RouterException(RouterException.Reason.Busy)
+    }
+
+    private fun loginAttempt(pwdKey: RsaKey, confirm: Boolean): Session? {
+        val auth = plainPost("/login?form=auth")
+        val signKey = auth.optJSONArray("key")?.toRsaKey()
+            ?: throw RouterException(RouterException.Reason.Protocol, "no signing key")
+        val crypto = TpLinkCrypto(TpLinkCrypto.passwordHash(password), auth.optLong("seq"), signKey)
+        val cookies = mutableMapOf<String, String>()
+        val body = TpLinkCrypto.form(
+            listOf(
+                "password" to TpLinkCrypto.rsaEncryptHex(password, pwdKey),
+                "operation" to "login",
+                "confirm" to if (confirm) true else null,
+            )
+        )
+        val r = encryptedPost(crypto, "", "/login?form=login", body, withAesKey = true, cookies)
+        if (r.optBoolean("success", false)) {
+            val stok = r.optJSONObject("data")?.optString("stok").orEmpty()
+            if (stok.isEmpty()) throw RouterException(RouterException.Reason.Protocol, "no session token")
+            return Session(crypto, stok, cookies)
+        }
+        val data = r.optJSONObject("data")
+        when (r.errorCode()) {
+            "user conflict" -> if (!confirm) return null
+            "login failed" -> {
+                val left = data?.optInt("attemptsAllowed", -1) ?: -1
+                throw RouterException(RouterException.Reason.WrongPassword, left.takeIf { it >= 0 }?.toString())
+            }
+            "exceeded max attempts" -> throw RouterException(RouterException.Reason.LockedOut)
+        }
+        throw RouterException(RouterException.Reason.LoginRejected, r.errorCode().ifEmpty { "?" })
+    }
+
+    private inner class Session(
+        val crypto: TpLinkCrypto,
+        val stok: String,
+        val cookies: MutableMap<String, String>,
+    ) {
+        fun read(path: String): JSONObject = call(path, listOf("operation" to "read")).optJSONObject("data") ?: JSONObject()
+
+        fun load(path: String): Any? = call(path, listOf("operation" to "load")).opt("data")
+
+        fun write(path: String, params: List<Pair<String, Any?>>): JSONObject =
+            call(path, listOf("operation" to "write") + params)
+
+        fun call(path: String, params: List<Pair<String, Any?>>): JSONObject {
+            val r = encryptedPost(crypto, stok, path, TpLinkCrypto.form(params), withAesKey = false, cookies)
+            if (!r.optBoolean("success", false)) {
+                throw RouterException(RouterException.Reason.RouterError, r.errorCode().ifEmpty { "?" })
+            }
+            return r
+        }
+
+        fun logout() {
+            encryptedPost(crypto, stok, "/admin/system?form=logout", "", withAesKey = false, cookies)
+        }
+    }
+
+    // ---- HTTP ----
+
+    /** Незашифрованные служебные запросы до входа; возвращает поле data. */
+    private fun plainPost(path: String): JSONObject {
+        val (code, text) = httpPost("$base/cgi-bin/luci/;stok=$path", "operation=read", null)
+        val json = parseJson(text) ?: throw RouterException(RouterException.Reason.NotTpLink, base)
+        return json.optJSONObject("data") ?: JSONObject()
+    }
+
+    private fun encryptedPost(
+        crypto: TpLinkCrypto,
+        stok: String,
+        path: String,
+        plain: String,
+        withAesKey: Boolean,
+        cookies: MutableMap<String, String>,
+    ): JSONObject {
+        val (code, text) = httpPost("$base/cgi-bin/luci/;stok=$stok$path", crypto.encryptRequest(plain, withAesKey), cookies)
+        if (code == 403) throw RouterException(RouterException.Reason.SessionClosed)
+        val outer = parseJson(text)
+            // На ошибках (HTTP 500) роутер отдаёт зашифрованный ответ без обёртки {"data": …}.
+            ?: return runCatching { JSONObject(crypto.aesDecrypt(text)) }.getOrElse {
+                throw RouterException(RouterException.Reason.BadResponse, "HTTP $code")
+            }
+        val sealed = outer.opt("data") as? String ?: return outer
+        return runCatching { JSONObject(crypto.aesDecrypt(sealed)) }
+            .getOrElse { JSONObject().put("success", false).put("errorCode", "timeout") }
+    }
+
+    private fun httpPost(url: String, body: String, cookies: MutableMap<String, String>?): Pair<Int, String> {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 3_000
+            c.readTimeout = 8_000
+            c.useCaches = false
+            c.instanceFollowRedirects = false
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            c.setRequestProperty("Cache-Control", "no-cache")
+            c.setRequestProperty("Origin", base)
+            c.setRequestProperty("Referer", "$base/webpages/index.html")
+            if (!cookies.isNullOrEmpty()) {
+                c.setRequestProperty("Cookie", cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
+            }
+            c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = c.responseCode
+            if (cookies != null) {
+                c.headerFields.filterKeys { it.equals("Set-Cookie", ignoreCase = true) }.values.flatten().forEach { h ->
+                    val pair = h.substringBefore(';')
+                    val name = pair.substringBefore('=').trim()
+                    if (name.isNotEmpty() && pair.contains('=')) cookies[name] = pair.substringAfter('=').trim()
+                }
+            }
+            val stream = if (code >= 400) c.errorStream else c.inputStream
+            return code to (stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+        } catch (e: IOException) {
+            throw RouterException(RouterException.Reason.Unreachable, base, e)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    companion object {
+        private const val PATROL_ENABLE = "/admin/smart_network?form=patrol_enable"
+        private const val PATROL_OWNERS = "/admin/smart_network?form=patrol_owner_list"
+        private const val PATROL_BLOCK = "/admin/smart_network?form=patrol_owner_block"
+
+        internal fun parseProfiles(data: Any?): List<Profile> {
+            val arr = when (data) {
+                is JSONArray -> data
+                is JSONObject -> data.optJSONArray("list") ?: data.optJSONArray("data") ?: JSONArray()
+                else -> JSONArray()
+            }
+            return (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.opt("owner_id")?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val clients = o.optJSONArray("client_list") ?: JSONArray()
+                Profile(
+                    id = id,
+                    name = o.optString("name").ifBlank { "#$id" },
+                    internetBlocked = o.opt("internet_blocked").asBool(),
+                    devices = (0 until clients.length()).mapNotNull { j ->
+                        val d = clients.optJSONObject(j) ?: return@mapNotNull null
+                        val mac = d.optString("mac").uppercase()
+                        ProfileDevice(d.optString("name").ifBlank { mac }, mac, d.opt("online").asBool())
+                    },
+                )
+            }
+        }
+
+        private fun Any?.asBool(): Boolean? = when (this) {
+            is Boolean -> this
+            is Number -> toInt() != 0
+            is String -> when (lowercase()) {
+                "true", "on", "1", "yes" -> true
+                "false", "off", "0", "no" -> false
+                else -> null
+            }
+            else -> null
+        }
+
+        private fun JSONArray.toRsaKey(): RsaKey? =
+            if (length() >= 2) RsaKey(optString(0), optString(1)) else null
+
+        /** Код ошибки может прийти в любом из полей — веб-интерфейс сводит их так же. */
+        private fun JSONObject.errorCode(): String =
+            listOf("errorCode", "error", "error_code", "errorcode")
+                .firstNotNullOfOrNull { k -> opt(k)?.toString()?.takeIf { it.isNotBlank() && it != "null" } }
+                ?: optJSONObject("data")?.opt("errorcode")?.toString().orEmpty()
+
+        private fun parseJson(s: String): JSONObject? = runCatching { JSONObject(s) }.getOrNull()
+    }
+}
