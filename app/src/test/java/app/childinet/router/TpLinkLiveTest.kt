@@ -36,7 +36,8 @@ class TpLinkLiveTest {
         println("LIVE parental controls on: ${state.parentalControlsOn}")
         println("LIVE profiles: ${state.profiles.size}")
         state.profiles.forEach { p ->
-            println("LIVE  [${p.id}] ${p.name} blocked=${p.internetBlocked} devices=${p.devices}")
+            val fullDays = p.allowedHours?.count { day -> day.all { it } }
+            println("LIVE  [${p.id}] ${p.name} blocked=${p.internetBlocked} allowedFullDays=$fullDays/7 devices=${p.devices}")
         }
         if (System.getenv("LIVE_RAW") == "1") {
             println("LIVE raw owner list:\n" + runBlocking { client.debugCall("/admin/smart_network?form=patrol_owner_list", "load") })
