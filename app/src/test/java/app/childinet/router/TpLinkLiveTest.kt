@@ -20,15 +20,18 @@ class TpLinkLiveTest {
             .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim().removeSurrounding("\"") }
     }
 
-    @Test
-    fun readProfiles() {
-        assumeTrue("RUN_LIVE_ROUTER_TEST is not set", System.getenv("RUN_LIVE_ROUTER_TEST") == "1")
+    /** A client for the router from .env.secret; skips the test unless [flag] is set to 1. */
+    private fun client(flag: String): TpLinkClient {
+        assumeTrue("$flag is not set", System.getenv(flag) == "1")
         val s = secrets()
-        val host = s["TPLINK_HOST"].orEmpty().ifEmpty { "192.168.0.1" }
         val password = s["TPLINK_PASSWORD"].orEmpty()
         assumeTrue("No TPLINK_PASSWORD in .env.secret", password.isNotEmpty())
+        return TpLinkClient(s["TPLINK_HOST"].orEmpty().ifEmpty { "192.168.0.1" }, password)
+    }
 
-        val client = TpLinkClient(host, password)
+    @Test
+    fun readProfiles() {
+        val client = client("RUN_LIVE_ROUTER_TEST")
         val state = runBlocking { client.state() }
         println("LIVE parental controls on: ${state.parentalControlsOn}")
         println("LIVE profiles: ${state.profiles.size}")
@@ -46,11 +49,7 @@ class TpLinkLiveTest {
      */
     @Test
     fun pauseAndResume() {
-        assumeTrue("RUN_LIVE_ROUTER_WRITE is not set", System.getenv("RUN_LIVE_ROUTER_WRITE") == "1")
-        val s = secrets()
-        val password = s["TPLINK_PASSWORD"].orEmpty()
-        assumeTrue("No TPLINK_PASSWORD in .env.secret", password.isNotEmpty())
-        val client = TpLinkClient(s["TPLINK_HOST"].orEmpty().ifEmpty { "192.168.0.1" }, password)
+        val client = client("RUN_LIVE_ROUTER_WRITE")
         val id = System.getenv("LIVE_PROFILE_ID") ?: "0"
         val hold = (System.getenv("LIVE_HOLD_SECONDS") ?: "20").toLong()
 

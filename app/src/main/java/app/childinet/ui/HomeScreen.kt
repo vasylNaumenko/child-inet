@@ -1,5 +1,6 @@
 package app.childinet.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -68,17 +67,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.annotation.StringRes
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.childinet.R
 import app.childinet.data.Schedule
-import kotlinx.coroutines.delay
-import java.text.DateFormat
-import java.util.Date
+import app.childinet.formatLeft
+import app.childinet.formatTime
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** Profile state as the parent sees it. */
 private enum class Phase(val color: Color, @StringRes val label: Int) {
@@ -103,18 +101,12 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onEnableParental: () -> Unit,
     onStart: (id: String, playMinutes: Int, offMinutes: Int) -> Unit,
+    onStopNow: (id: String, offMinutes: Int) -> Unit,
     onExtend: (id: String, minutes: Int) -> Unit,
     onCancelTimer: (String) -> Unit,
     onAllow: (String) -> Unit,
     onBlock: (String) -> Unit,
 ) {
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(1_000)
-        }
-    }
-
     Scaffold(
         containerColor = Palette.Night,
         contentWindowInsets = WindowInsets(0),
@@ -126,10 +118,10 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item { Header(link, refreshing, onRefresh, onSettings) }
-            routerError?.let { item { Banner(it, Modifier.padding(horizontal = 16.dp)) } }
+            routerError?.let { item { WarningCard(it, Modifier.padding(horizontal = 16.dp)) } }
             if (parentalOff) {
                 item {
-                    Banner(
+                    WarningCard(
                         stringResource(R.string.banner_parental_off),
                         Modifier.padding(horizontal = 16.dp),
                         action = stringResource(R.string.action_turn_on_parental) to onEnableParental,
@@ -150,9 +142,9 @@ fun HomeScreen(
             items(cards, key = { it.id }) { card ->
                 ProfileCardView(
                     card = card,
-                    now = now,
                     modifier = Modifier.padding(horizontal = 16.dp),
                     onStart = { play, off -> onStart(card.id, play, off) },
+                    onStopNow = { off -> onStopNow(card.id, off) },
                     onExtend = { minutes -> onExtend(card.id, minutes) },
                     onCancelTimer = { onCancelTimer(card.id) },
                     onAllow = { onAllow(card.id) },
@@ -247,9 +239,9 @@ private fun Pill(color: Color, text: String, background: Color = color.copy(alph
 @Composable
 private fun ProfileCardView(
     card: ProfileCard,
-    now: Long,
     modifier: Modifier,
     onStart: (Int, Int) -> Unit,
+    onStopNow: (Int) -> Unit,
     onExtend: (Int) -> Unit,
     onCancelTimer: () -> Unit,
     onAllow: () -> Unit,
@@ -295,8 +287,8 @@ private fun ProfileCardView(
                 )
             }
             when (phase) {
-                Phase.Playing -> PlayingBody(s!!, now, card.busy, onExtend, onCancelTimer, onBlockNow = { onStart(0, s.offMinutes) })
-                Phase.Resting -> RestingBody(s!!, now, card.busy, onAllow)
+                Phase.Playing -> PlayingBody(s!!, card.busy, onExtend, onCancelTimer, onStopNow = { onStopNow(s.offMinutes) })
+                Phase.Resting -> RestingBody(s!!, card.busy, onAllow)
                 else -> IdleBody(card, phase, onStart, onAllow, onBlock)
             }
         }
@@ -304,36 +296,21 @@ private fun ProfileCardView(
 }
 
 @Composable
-private fun Avatar(name: String, color: Color) {
-    Box(
-        Modifier.size(52.dp).background(Brush.linearGradient(listOf(color, color.copy(alpha = 0.55f))), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            name.trim().take(1).uppercase().ifEmpty { "?" },
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            color = Palette.NightDeep,
-        )
-    }
-}
-
-@Composable
 private fun PlayingBody(
     s: Schedule,
-    now: Long,
     busy: Boolean,
     onExtend: (Int) -> Unit,
     onCancelTimer: () -> Unit,
-    onBlockNow: () -> Unit,
+    onStopNow: () -> Unit,
 ) {
     val end = s.blockAt!!
     var extendOpen by remember { mutableStateOf(false) }
     TimerRow(
         color = Palette.Amber,
-        left = end - now,
-        total = end - s.phaseStart,
+        start = s.phaseStart,
+        end = end,
         caption = stringResource(R.string.ring_until_off),
-        title = stringResource(R.string.off_at, timeOf(end)),
+        title = stringResource(R.string.off_at, formatTime(end)),
         subtitle = stringResource(R.string.then_offline, s.offMinutes),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -341,19 +318,13 @@ private fun PlayingBody(
             onClick = { extendOpen = !extendOpen },
             modifier = Modifier.weight(1f).height(52.dp),
             enabled = !busy,
-            colors = ButtonDefaults.buttonColors(containerColor = Palette.Amber, contentColor = Palette.NightDeep),
+            colors = accentColors(Palette.Amber),
         ) {
             Icon(Icons.Filled.Add, contentDescription = null, Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.extend))
         }
-        OutlinedButton(
-            onClick = onBlockNow,
-            modifier = Modifier.weight(1f).height(52.dp),
-            enabled = !busy,
-            border = BorderStroke(1.dp, Palette.Coral.copy(alpha = 0.6f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Palette.Coral),
-        ) { Text(stringResource(R.string.block_now), maxLines = 1) }
+        AccentOutlinedButton(stringResource(R.string.block_now), Palette.Coral, onStopNow, Modifier.weight(1f), enabled = !busy)
     }
     AnimatedVisibility(extendOpen) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -364,6 +335,7 @@ private fun PlayingBody(
                         extendOpen = false
                     },
                     modifier = Modifier.weight(1f).height(48.dp),
+                    enabled = !busy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Palette.Amber.copy(alpha = 0.16f),
                         contentColor = Palette.Amber,
@@ -373,27 +345,27 @@ private fun PlayingBody(
             }
         }
     }
-    TextButton(onClick = onCancelTimer, modifier = Modifier.fillMaxWidth()) {
+    TextButton(onClick = onCancelTimer, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
         Text(stringResource(R.string.cancel_timer), color = Palette.TextDim)
     }
 }
 
 @Composable
-private fun RestingBody(s: Schedule, now: Long, busy: Boolean, onAllow: () -> Unit) {
+private fun RestingBody(s: Schedule, busy: Boolean, onAllow: () -> Unit) {
     val end = s.unblockAt!!
     TimerRow(
         color = Palette.Lavender,
-        left = end - now,
-        total = end - s.phaseStart,
+        start = s.phaseStart,
+        end = end,
         caption = stringResource(R.string.ring_until_on),
-        title = stringResource(R.string.on_at, timeOf(end)),
+        title = stringResource(R.string.on_at, formatTime(end)),
         subtitle = stringResource(R.string.break_for, s.offMinutes),
     )
     Button(
         onClick = onAllow,
         modifier = Modifier.fillMaxWidth().height(52.dp),
         enabled = !busy,
-        colors = ButtonDefaults.buttonColors(containerColor = Palette.Mint, contentColor = Palette.NightDeep),
+        colors = accentColors(Palette.Mint),
     ) { Text(stringResource(R.string.enable_now)) }
 }
 
@@ -424,7 +396,7 @@ private fun IdleBody(
         modifier = Modifier.fillMaxWidth().height(56.dp),
         enabled = !card.busy,
         shape = RoundedCornerShape(18.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Palette.Amber, contentColor = Palette.NightDeep),
+        colors = accentColors(Palette.Amber),
     ) {
         Icon(Icons.Filled.PlayArrow, contentDescription = null)
         Spacer(Modifier.width(8.dp))
@@ -434,26 +406,13 @@ private fun IdleBody(
         )
     }
 
-    val allowButton = @Composable { m: Modifier, text: String ->
-        OutlinedButton(
-            onClick = onAllow, modifier = m.height(48.dp), enabled = !card.busy,
-            border = BorderStroke(1.dp, Palette.Mint.copy(alpha = 0.5f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Palette.Mint),
-        ) { Text(text) }
-    }
-    val blockButton = @Composable { m: Modifier, text: String ->
-        OutlinedButton(
-            onClick = onBlock, modifier = m.height(48.dp), enabled = !card.busy,
-            border = BorderStroke(1.dp, Palette.Coral.copy(alpha = 0.5f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Palette.Coral),
-        ) { Text(text) }
-    }
+    val enabled = !card.busy
     when (phase) {
-        Phase.Blocked -> allowButton(Modifier.fillMaxWidth(), stringResource(R.string.allow_no_timer))
-        Phase.Online -> blockButton(Modifier.fillMaxWidth(), stringResource(R.string.block_no_timer))
+        Phase.Blocked -> AccentOutlinedButton(stringResource(R.string.allow_no_timer), Palette.Mint, onAllow, Modifier.fillMaxWidth(), enabled)
+        Phase.Online -> AccentOutlinedButton(stringResource(R.string.block_no_timer), Palette.Coral, onBlock, Modifier.fillMaxWidth(), enabled)
         else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            allowButton(Modifier.weight(1f), stringResource(R.string.allow))
-            blockButton(Modifier.weight(1f), stringResource(R.string.block))
+            AccentOutlinedButton(stringResource(R.string.allow), Palette.Mint, onAllow, Modifier.weight(1f), enabled)
+            AccentOutlinedButton(stringResource(R.string.block), Palette.Coral, onBlock, Modifier.weight(1f), enabled)
         }
     }
 }
@@ -492,7 +451,16 @@ private fun ValueSlider(
 }
 
 @Composable
-private fun TimerRow(color: Color, left: Long, total: Long, caption: String, title: String, subtitle: String) {
+private fun TimerRow(color: Color, start: Long, end: Long, caption: String, title: String, subtitle: String) {
+    // Ticks only here, so the rest of the card (sliders, buttons) doesn't recompose every second.
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    val left = end - now
+    val total = end - start
     val progress by animateFloatAsState(
         (left.coerceAtLeast(0).toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f),
         label = "ring",
@@ -508,7 +476,7 @@ private fun TimerRow(color: Color, left: Long, total: Long, caption: String, tit
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    if (left > 0) formatLeft(left) else "0:00",
+                    formatLeft(left),
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
                     color = Palette.Text,
                 )
@@ -526,23 +494,6 @@ private fun TimerRow(color: Color, left: Long, total: Long, caption: String, tit
 // ---- misc ----
 
 @Composable
-private fun Banner(text: String, modifier: Modifier = Modifier, action: Pair<String, () -> Unit>? = null) {
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.errorContainer) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.Coral)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-            action?.let { (label, onClick) -> TextButton(onClick = onClick) { Text(label, color = Palette.Coral) } }
-        }
-    }
-}
-
-@Composable
 private fun EmptyState() {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = Palette.Card) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -554,14 +505,4 @@ private fun EmptyState() {
             )
         }
     }
-}
-
-private fun timeOf(at: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at))
-
-internal fun formatLeft(ms: Long): String {
-    val total = (ms + 999) / 1000
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }

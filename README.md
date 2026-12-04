@@ -70,14 +70,18 @@ The app talks to the router's local web API the same way the router's own web pa
 - **Profiles:** `admin/smart_network?form=patrol_owner_list` (load).
 - **Pause / resume:** `admin/smart_network?form=patrol_owner_block` with `owner_id` and `internet_blocked`.
 - Every command is its own short session (login → request → logout), because the router allows only one administrator
-  at a time. As a side effect, the web interface on another device gets logged out when the app sends a command.
+  at a time. Reading the state never pushes another administrator out; a command does, so the web interface on another
+  device gets logged out when the app pauses or resumes a profile.
+- Timer steps run from exact alarms. If the router can't be reached (the phone isn't home), a WorkManager job retries
+  when the phone is back on Wi‑Fi; errors that retrying can't fix (wrong password, removed profile) stop the timer and
+  show a notification instead.
 
 Code map:
 
 | Path | What's there |
 | --- | --- |
 | `app/src/main/java/app/childinet/router/` | TP-Link client and crypto (plain JVM, unit-tested) |
-| `app/src/main/java/app/childinet/control/` | Timers: controller, exact alarms, receivers, retry worker, notifications |
+| `app/src/main/java/app/childinet/control/` | Timers: pure state machine (`TimerLogic`), controller, exact alarms, receivers, retry worker, notifications |
 | `app/src/main/java/app/childinet/data/` | Settings, schedules, password encrypted with Android Keystore |
 | `app/src/main/java/app/childinet/ui/` | Jetpack Compose screens: wizard, home, settings |
 | `art/` | Source images for the icon and the header illustration |
@@ -86,10 +90,20 @@ Code map:
 
 ```bash
 ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:testDebugUnitTest    # crypto unit tests
+./gradlew :app:testDebugUnitTest    # unit tests: crypto, timer logic, profile parsing
+./gradlew :app:assembleRelease      # signed if keystore.properties exists (see below)
 ```
 
 JDK 17 and Android SDK 35 are required.
+
+Release signing reads `keystore.properties` in the project root (git-ignored):
+
+```properties
+storeFile=/path/to/release.jks
+storePassword=…
+keyAlias=…
+keyPassword=…
+```
 
 ### Testing against a real router
 
@@ -108,6 +122,8 @@ RUN_LIVE_ROUTER_WRITE=1 LIVE_PROFILE_ID=0 LIVE_HOLD_SECONDS=20 \
 
 - Control only from home: the phone must reach the router over the local network.
 - The router only controls traffic that goes through it. Mobile data on the child's device bypasses it.
+- The app talks to whatever answers at the router address. Don't run timers while the phone is on another network
+  with a TP-Link router at the same address: the app would try to log in there with your password.
 - Battery savers can delay timers. The wizard asks Android to exempt the app; on Xiaomi/Redmi/POCO also turn on
   *Autostart*.
 

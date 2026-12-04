@@ -65,9 +65,7 @@ class TpLinkCryptoTest {
 
     @Test
     fun md5Hash() {
-        // md5("admin" + "password")
-        assertEquals("21232f297a57a5a743894a0e4a801fc3".length, TpLinkCrypto.passwordHash("password").length)
-        assertEquals(java.security.MessageDigest.getInstance("MD5").digest("adminpassword".toByteArray())
-            .joinToString("") { "%02x".format(it) }, TpLinkCrypto.passwordHash("password"))
+        // md5("admin" + "password"), computed independently.
+        assertEquals("e3274be5c857fb42ab72d786e281b4b8", TpLinkCrypto.passwordHash("password"))
     }
 }

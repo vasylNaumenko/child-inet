@@ -1,9 +1,9 @@
 package app.childinet.router
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -17,9 +17,13 @@ class RouterException(val reason: Reason, val detail: String? = null, cause: Thr
         Unreachable, NotTpLink, WrongPassword, LockedOut, Busy, LoginRejected,
         BadResponse, RouterError, NoPassword, SessionClosed, Protocol,
     }
+
+    /** Worth retrying later: the router was away or busy, not misconfigured. */
+    val transient: Boolean
+        get() = reason in setOf(Reason.Unreachable, Reason.Busy, Reason.SessionClosed, Reason.BadResponse)
 }
 
-data class ProfileDevice(val name: String, val mac: String, val online: Boolean?)
+data class ProfileDevice(val name: String, val mac: String)
 
 /** A TP-Link parental control profile; the internet pause applies to the whole profile. */
 data class Profile(val id: String, val name: String, val internetBlocked: Boolean?, val devices: List<ProfileDevice>)
@@ -30,36 +34,36 @@ data class RouterState(val parentalControlsOn: Boolean?, val profiles: List<Prof
  * Client for the TP-Link Archer web API (verified against AX23 v2, firmware 1.10.x).
  * Each operation is its own session: login → requests → logout. The router allows a single
  * administrator, so a long-lived session would keep a person locked out of the web interface.
+ * Reads never push another administrator out; commands do (the parent asked for them).
  */
 class TpLinkClient(host: String, private val password: String) {
     private val base = "http://" + host.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
-    private val lock = Mutex()
 
-    suspend fun checkLogin() = session { }
-
-    suspend fun state(): RouterState = session {
+    /** [takeOver]: log out another administrator if one is logged in, instead of failing with Busy. */
+    suspend fun state(takeOver: Boolean = false): RouterState = session(takeOver) {
         val enabled = runCatching { read(PATROL_ENABLE).opt("enable").asBool() }.getOrNull()
         RouterState(enabled, parseProfiles(load(PATROL_OWNERS)))
     }
 
-    suspend fun setInternetBlocked(profileId: String, blocked: Boolean) = session {
+    suspend fun setInternetBlocked(profileId: String, blocked: Boolean) = session(takeOver = true) {
         write(PATROL_BLOCK, listOf("owner_id" to profileId, "internet_blocked" to blocked))
         Unit
     }
 
-    suspend fun enableParentalControls() = session {
+    suspend fun enableParentalControls() = session(takeOver = true) {
         write(PATROL_ENABLE, listOf("enable" to "on"))
         Unit
     }
 
     /** Raw response, for debugging the protocol from tests. */
-    internal suspend fun debugCall(path: String, operation: String): String = session {
+    internal suspend fun debugCall(path: String, operation: String): String = session(takeOver = true) {
         call(path, listOf("operation" to operation)).toString(2)
     }
 
-    private suspend fun <T> session(block: Session.() -> T): T = lock.withLock {
-        withContext(Dispatchers.IO) {
-            val s = login()
+    // Interruptible, so a caller's timeout can stop a stuck request.
+    private suspend fun <T> session(takeOver: Boolean, block: Session.() -> T): T = lock.withLock {
+        runInterruptible(Dispatchers.IO) {
+            val s = login(takeOver)
             try {
                 s.block()
             } finally {
@@ -70,12 +74,13 @@ class TpLinkClient(host: String, private val password: String) {
 
     // ---- login ----
 
-    private fun login(): Session {
+    private fun login(takeOver: Boolean): Session {
         val keys = plainPost("/login?form=keys")
         val pwdKey = keys.optJSONArray("password")?.toRsaKey()
             ?: throw RouterException(RouterException.Reason.NotTpLink, base)
         // Like the web UI: first without confirm; if someone else is logged in, retry with confirm=true.
-        return loginAttempt(pwdKey, confirm = false) ?: loginAttempt(pwdKey, confirm = true)
+        return loginAttempt(pwdKey, confirm = false)
+            ?: (if (takeOver) loginAttempt(pwdKey, confirm = true) else null)
             ?: throw RouterException(RouterException.Reason.Busy)
     }
 
@@ -139,7 +144,7 @@ class TpLinkClient(host: String, private val password: String) {
 
     /** Unencrypted pre-login requests; returns the data field. */
     private fun plainPost(path: String): JSONObject {
-        val (code, text) = httpPost("$base/cgi-bin/luci/;stok=$path", "operation=read", null)
+        val (_, text) = httpPost("$base/cgi-bin/luci/;stok=$path", "operation=read", null)
         val json = parseJson(text) ?: throw RouterException(RouterException.Reason.NotTpLink, base)
         return json.optJSONObject("data") ?: JSONObject()
     }
@@ -168,7 +173,7 @@ class TpLinkClient(host: String, private val password: String) {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 3_000
-            c.readTimeout = 8_000
+            c.readTimeout = 5_000
             c.useCaches = false
             c.instanceFollowRedirects = false
             c.requestMethod = "POST"
@@ -199,6 +204,9 @@ class TpLinkClient(host: String, private val password: String) {
     }
 
     companion object {
+        /** One router, one administrator: sessions from all clients (e.g. old and new password) take turns. */
+        private val lock = Mutex()
+
         private const val PATROL_ENABLE = "/admin/smart_network?form=patrol_enable"
         private const val PATROL_OWNERS = "/admin/smart_network?form=patrol_owner_list"
         private const val PATROL_BLOCK = "/admin/smart_network?form=patrol_owner_block"
@@ -220,7 +228,7 @@ class TpLinkClient(host: String, private val password: String) {
                     devices = (0 until clients.length()).mapNotNull { j ->
                         val d = clients.optJSONObject(j) ?: return@mapNotNull null
                         val mac = d.optString("mac").uppercase()
-                        ProfileDevice(d.optString("name").ifBlank { mac }, mac, d.opt("online").asBool())
+                        ProfileDevice(d.optString("name").ifBlank { mac }, mac)
                     },
                 )
             }

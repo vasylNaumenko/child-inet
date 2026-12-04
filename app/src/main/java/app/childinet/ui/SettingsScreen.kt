@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -54,8 +53,8 @@ import app.childinet.R
 fun SettingsScreen(
     initialHost: String,
     hasPassword: Boolean,
-    busy: Boolean,
-    result: Pair<Boolean, String>?,
+    connecting: Boolean,
+    connectError: String?,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onSave: (host: String, password: String) -> Unit,
@@ -96,8 +95,8 @@ fun SettingsScreen(
             RouterForm(
                 initialHost = initialHost,
                 hasPassword = hasPassword,
-                busy = busy,
-                result = result,
+                busy = connecting,
+                error = connectError,
                 buttonText = stringResource(R.string.save_and_check),
                 onSave = onSave,
             )
@@ -121,7 +120,7 @@ fun RouterForm(
     initialHost: String,
     hasPassword: Boolean,
     busy: Boolean,
-    result: Pair<Boolean, String>?,
+    error: String?,
     buttonText: String,
     onSave: (host: String, password: String) -> Unit,
 ) {
@@ -162,7 +161,7 @@ fun RouterForm(
             onClick = { onSave(host, password) },
             enabled = canSave,
             modifier = Modifier.fillMaxWidth().height(52.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Palette.Mint, contentColor = Palette.NightDeep),
+            colors = accentColors(Palette.Mint),
         ) {
             if (busy) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
@@ -170,8 +169,6 @@ fun RouterForm(
                 Text(buttonText)
             }
         }
-        result?.let { (ok, text) ->
-            Text(text, color = if (ok) Palette.Mint else MaterialTheme.colorScheme.error)
-        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }

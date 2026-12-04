@@ -103,5 +103,4 @@
     <string name="wiz_allow">Разрешить</string>
     <string name="wiz_allowed">Разрешено</string>
     <string name="wiz_finish">Готово</string>
-    <string name="profile_fallback">Профиль</string>
 </resources>

@@ -103,5 +103,4 @@
     <string name="wiz_allow">İzin ver</string>
     <string name="wiz_allowed">İzin verildi</string>
     <string name="wiz_finish">Bitir</string>
-    <string name="profile_fallback">Profil</string>
 </resources>

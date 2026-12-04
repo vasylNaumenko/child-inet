@@ -8,10 +8,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.childinet.ChildInetApp
 import app.childinet.R
-import app.childinet.describe
 import app.childinet.data.Preset
 import app.childinet.data.Schedule
 import app.childinet.data.Storage
+import app.childinet.describe
 import app.childinet.router.Profile
 import app.childinet.router.ProfileDevice
 import app.childinet.router.RouterState
@@ -23,10 +23,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -35,7 +35,12 @@ import kotlinx.coroutines.withContext
 enum class Screen { Onboarding, Home, Settings }
 
 /** Steps of the first-run setup wizard. */
-enum class WizardStep { Welcome, Router, Profiles, Permissions }
+enum class WizardStep {
+    Welcome, Router, Profiles, Permissions;
+
+    val prev: WizardStep? get() = entries.getOrNull(ordinal - 1)
+    val next: WizardStep? get() = entries.getOrNull(ordinal + 1)
+}
 
 data class ProfileCard(
     val id: String,
@@ -62,19 +67,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var wizardStep by mutableStateOf(WizardStep.Welcome)
         private set
 
-
     private val routerState = MutableStateFlow<RouterState?>(null)
     private val busy = MutableStateFlow<Set<String>>(emptySet())
-
-    /** Profiles from the router for the wizard step; null until loaded. */
-    val routerProfiles: StateFlow<List<Profile>?> = routerState.map { it?.profiles }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private var lastRefreshAt = 0L
 
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
     private val _routerError = MutableStateFlow<String?>(null)
     val routerError: StateFlow<String?> = _routerError.asStateFlow()
+
+    /** Profiles from the router for the wizard step; null until loaded. */
+    val routerProfiles: StateFlow<List<Profile>?> = routerState.map { it?.profiles }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val link: StateFlow<Link> = combine(routerState, _routerError) { state, error ->
         when {
@@ -107,82 +112,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    var settingsBusy by mutableStateOf(false)
+    /** Error of the last router check in settings or the wizard. */
+    var connectError by mutableStateOf<String?>(null)
         private set
-    var settingsResult by mutableStateOf<Pair<Boolean, String>?>(null)
+    var connecting by mutableStateOf(false)
         private set
 
     val savedHost: String get() = storage.host
     val hasPassword: Boolean get() = storage.hasPassword()
 
     init {
-        viewModelScope.launch(Dispatchers.IO) { runCatching { controller.restoreTimers() } }
-        // A timer fired in the background: sync with the router.
+        viewModelScope.launch(Dispatchers.IO) { attempt { controller.restoreTimers() } }
+        // A timer finished in the background (its schedule disappeared): the router state changed, re-read it.
         viewModelScope.launch {
-            storage.schedules.map { m -> m.mapValues { it.value.playing } }.distinctUntilChanged().drop(1).collect {
-                if (screen == Screen.Home) refresh()
-            }
+            storage.schedules.map { it.keys }
+                .runningFold(emptySet<String>() to emptySet<String>()) { (_, prev), now -> prev to now }
+                .drop(2)
+                .collect { (prev, now) -> if (screen == Screen.Home && (prev - now).isNotEmpty()) refresh(force = true) }
         }
     }
 
-    fun refresh() {
-        if (!storage.hasPassword() || _refreshing.value) return
+    /** Re-reads the router. Skipped if it was read moments ago, unless [force]d. Never logs out other admins. */
+    fun refresh(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!storage.hasPassword() || _refreshing.value || (!force && now - lastRefreshAt < MIN_REFRESH_GAP_MS)) return
+        lastRefreshAt = now
         viewModelScope.launch {
             _refreshing.value = true
-            try {
-                routerState.value = withContext(Dispatchers.IO) { controller.loadState() }
-                _routerError.value = null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _routerError.value = e.userMessage()
-            } finally {
-                _refreshing.value = false
-            }
+            attempt { withContext(Dispatchers.IO) { controller.loadState() } }
+                .onSuccess {
+                    routerState.value = it
+                    _routerError.value = null
+                }
+                .onFailure { _routerError.value = it.describe(getApplication()) }
+            _refreshing.value = false
         }
     }
 
-    /** Let them play for [playMinutes] (0 = block right away), then [offMinutes] offline. */
-    fun start(id: String, playMinutes: Int, offMinutes: Int) =
-        act(id, blockedAfter = playMinutes == 0) { controller.start(id, playMinutes, offMinutes) }
+    /** Let them play for [playMinutes] (0 = block right away), then [offMinutes] offline; remembers the sliders. */
+    fun start(id: String, playMinutes: Int, offMinutes: Int) = act(id, blockedAfter = playMinutes == 0) {
+        storage.savePreset(id, Preset(playMinutes, offMinutes))
+        controller.start(id, playMinutes, offMinutes)
+    }
+
+    /** End play time now and start the break; the sliders stay as they were. */
+    fun stopNow(id: String, offMinutes: Int) = act(id, blockedAfter = true) { controller.start(id, 0, offMinutes) }
 
     fun allow(id: String) = act(id, blockedAfter = false) { controller.allow(id) }
 
     fun block(id: String) = act(id, blockedAfter = true) { controller.block(id) }
 
     /** No router call: just moves the block moment. */
-    fun extend(id: String, minutes: Int) {
-        viewModelScope.launch(Dispatchers.IO) { controller.extend(id, minutes) }
-    }
+    fun extend(id: String, minutes: Int) = background { controller.extend(id, minutes) }
 
-    fun cancelTimer(id: String) {
-        viewModelScope.launch(Dispatchers.IO) { controller.cancelTimer(id) }
-    }
+    fun cancelTimer(id: String) = background { controller.cancelTimer(id) }
 
     fun enableParentalControls() {
         viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) { controller.enableParentalControls() }
-                _messages.send(text(R.string.msg_parental_enabled))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _messages.send(e.describe(getApplication()))
-            }
-            refresh()
+            attempt { withContext(Dispatchers.IO) { controller.enableParentalControls() } }
+                .onSuccess { _messages.send(text(R.string.msg_parental_enabled)) }
+                .onFailure { _messages.send(it.describe(getApplication())) }
+            refresh(force = true)
         }
     }
 
     fun wizardGo(step: WizardStep) {
-        settingsResult = null
+        connectError = null
         wizardStep = step
-        if (step == WizardStep.Profiles) refresh()
+        if (step == WizardStep.Profiles) refresh(force = true)
     }
 
     fun finishOnboarding() {
-        storage.onboarded = true
+        background { storage.onboarded = true }
         screen = Screen.Home
-        refresh()
     }
 
     fun restartOnboarding() {
@@ -190,30 +192,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.Onboarding
     }
 
-    private fun act(id: String, blockedAfter: Boolean, action: suspend () -> Unit) {
-        if (id in busy.value) return
-        viewModelScope.launch {
-            busy.update { it + id }
-            try {
-                withContext(Dispatchers.IO) { action() }
-                // Show the new state right away, then sync with the router.
-                routerState.update { s ->
-                    s?.copy(profiles = s.profiles.map { if (it.id == id) it.copy(internetBlocked = blockedAfter) else it })
-                }
-                _routerError.value = null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _messages.send(e.userMessage())
-            } finally {
-                busy.update { it - id }
-            }
-            refresh()
-        }
-    }
-
     fun openSettings() {
-        settingsResult = null
+        connectError = null
         screen = Screen.Settings
     }
 
@@ -221,36 +201,63 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (storage.hasPassword()) screen = Screen.Home
     }
 
-    fun saveSettings(host: String, password: String) {
-        if (settingsBusy) return
+    /** Checks the router with these credentials; saves them only if the login works. */
+    fun connect(host: String, password: String) {
+        if (connecting) return
         viewModelScope.launch {
-            settingsBusy = true
-            settingsResult = null
-            try {
-                val state = withContext(Dispatchers.IO) {
-                    storage.saveRouter(host, password)
-                    graph.routers.reset()
-                    controller.loadState()
+            connecting = true
+            connectError = null
+            attempt { withContext(Dispatchers.IO) { controller.connect(host, password) } }
+                .onSuccess { state ->
+                    routerState.value = state
+                    _routerError.value = null
+                    lastRefreshAt = System.currentTimeMillis()
+                    if (screen == Screen.Onboarding) {
+                        wizardStep = WizardStep.Profiles
+                    } else {
+                        screen = Screen.Home
+                        _messages.send(text(R.string.msg_connected, state.profiles.size))
+                    }
                 }
-                routerState.value = state
-                _routerError.value = null
-                if (screen == Screen.Onboarding) {
-                    wizardStep = WizardStep.Profiles
-                } else {
-                    screen = Screen.Home
-                    _messages.send(text(R.string.msg_connected, state.profiles.size))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                settingsResult = false to e.userMessage()
-            } finally {
-                settingsBusy = false
-            }
+                .onFailure { connectError = it.describe(getApplication()) }
+            connecting = false
         }
     }
 
-    private fun Exception.userMessage(): String = describe(getApplication())
+    /** Router command for one profile: the card shows progress, the result is applied right away. */
+    private fun act(id: String, blockedAfter: Boolean, action: suspend () -> Unit) {
+        if (id in busy.value) return
+        viewModelScope.launch {
+            busy.update { it + id }
+            attempt { withContext(Dispatchers.IO) { action() } }
+                .onSuccess {
+                    routerState.update { s ->
+                        s?.copy(profiles = s.profiles.map { if (it.id == id) it.copy(internetBlocked = blockedAfter) else it })
+                    }
+                    _routerError.value = null
+                }
+                .onFailure { _messages.send(it.describe(getApplication())) }
+            busy.update { it - id }
+        }
+    }
+
+    private fun background(block: suspend () -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) { attempt { block() } }
+    }
 
     private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+
+    private companion object {
+        const val MIN_REFRESH_GAP_MS = 10_000L
+    }
 }
+
+/** Like runCatching, but lets coroutine cancellation through. */
+private suspend fun <T> attempt(block: suspend () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }

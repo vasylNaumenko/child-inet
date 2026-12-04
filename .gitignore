@@ -9,3 +9,7 @@ captures/
 
 # secrets
 .env.secret
+
+# release signing (keep a backup of both, outside git)
+keystore.properties
+*.jks

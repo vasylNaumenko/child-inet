@@ -103,5 +103,4 @@
     <string name="wiz_allow">Autoriser</string>
     <string name="wiz_allowed">Autorisé</string>
     <string name="wiz_finish">Terminer</string>
-    <string name="profile_fallback">Profil</string>
 </resources>

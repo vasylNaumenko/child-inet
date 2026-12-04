@@ -103,5 +103,4 @@
     <string name="wiz_allow">Allow</string>
     <string name="wiz_allowed">Allowed</string>
     <string name="wiz_finish">Finish</string>
-    <string name="profile_fallback">Profile</string>
 </resources>

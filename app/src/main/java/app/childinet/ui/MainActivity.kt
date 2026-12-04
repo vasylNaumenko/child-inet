@@ -2,7 +2,6 @@ package app.childinet.ui
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,13 +19,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.delay
+import app.childinet.control.Notifier
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,30 +42,29 @@ private fun App(vm: MainViewModel = viewModel()) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
 
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    val routerError by vm.routerError.collectAsStateWithLifecycle()
+    val parentalOff by vm.parentalOff.collectAsStateWithLifecycle()
+
     when (vm.screen) {
         Screen.Onboarding -> {
             val step = vm.wizardStep
-            BackHandler(enabled = step != WizardStep.Welcome) {
-                vm.wizardGo(WizardStep.entries[step.ordinal - 1])
-            }
+            BackHandler(enabled = step.prev != null) { step.prev?.let(vm::wizardGo) }
             val profiles by vm.routerProfiles.collectAsStateWithLifecycle()
-            val parentalOff by vm.parentalOff.collectAsStateWithLifecycle()
-            val refreshing by vm.refreshing.collectAsStateWithLifecycle()
-            val routerError by vm.routerError.collectAsStateWithLifecycle()
             OnboardingScreen(
                 step = step,
                 snackbar = snackbar,
                 initialHost = vm.savedHost,
                 hasPassword = vm.hasPassword,
-                connectBusy = vm.settingsBusy,
-                connectResult = vm.settingsResult,
+                connecting = vm.connecting,
+                connectError = vm.connectError,
                 profiles = profiles,
                 parentalOff = parentalOff,
                 refreshing = refreshing,
                 routerError = routerError,
                 onGo = vm::wizardGo,
-                onConnect = vm::saveSettings,
-                onCheckAgain = vm::refresh,
+                onConnect = vm::connect,
+                onCheckAgain = { vm.refresh(force = true) },
                 onEnableParental = vm::enableParentalControls,
                 onFinish = vm::finishOnboarding,
             )
@@ -79,11 +75,11 @@ private fun App(vm: MainViewModel = viewModel()) {
             SettingsScreen(
                 initialHost = vm.savedHost,
                 hasPassword = vm.hasPassword,
-                busy = vm.settingsBusy,
-                result = vm.settingsResult,
+                connecting = vm.connecting,
+                connectError = vm.connectError,
                 snackbar = snackbar,
                 onBack = vm::closeSettings,
-                onSave = vm::saveSettings,
+                onSave = vm::connect,
                 onOpenAppSettings = {
                     context.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
@@ -95,21 +91,10 @@ private fun App(vm: MainViewModel = viewModel()) {
 
         Screen.Home -> {
             NotificationPermissionRequest()
-            // While the screen is visible, sync with the router every 30 seconds.
-            val lifecycleOwner = LocalLifecycleOwner.current
-            LaunchedEffect(lifecycleOwner) {
-                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    while (true) {
-                        vm.refresh()
-                        delay(30_000)
-                    }
-                }
-            }
+            // Re-read the router whenever the screen comes back; the countdowns themselves run locally.
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
             val cards by vm.cards.collectAsStateWithLifecycle()
-            val routerError by vm.routerError.collectAsStateWithLifecycle()
             val link by vm.link.collectAsStateWithLifecycle()
-            val parentalOff by vm.parentalOff.collectAsStateWithLifecycle()
-            val refreshing by vm.refreshing.collectAsStateWithLifecycle()
             HomeScreen(
                 cards = cards,
                 routerError = routerError,
@@ -117,10 +102,11 @@ private fun App(vm: MainViewModel = viewModel()) {
                 parentalOff = parentalOff,
                 refreshing = refreshing,
                 snackbar = snackbar,
-                onRefresh = vm::refresh,
+                onRefresh = { vm.refresh(force = true) },
                 onSettings = vm::openSettings,
                 onEnableParental = vm::enableParentalControls,
                 onStart = vm::start,
+                onStopNow = vm::stopNow,
                 onExtend = vm::extend,
                 onCancelTimer = vm::cancelTimer,
                 onAllow = vm::allow,
@@ -130,14 +116,13 @@ private fun App(vm: MainViewModel = viewModel()) {
     }
 }
 
+/** Asks once per launch if notifications can't be shown (the wizard asks first). */
 @Composable
 private fun NotificationPermissionRequest() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (!Notifier.canPost(context)) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }

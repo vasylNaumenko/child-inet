@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -39,9 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -66,13 +63,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.childinet.R
+import app.childinet.control.Notifier
 import app.childinet.router.Profile
 
 /** First-run wizard: welcome → router → profiles → permissions. */
@@ -82,8 +78,8 @@ fun OnboardingScreen(
     snackbar: SnackbarHostState,
     initialHost: String,
     hasPassword: Boolean,
-    connectBusy: Boolean,
-    connectResult: Pair<Boolean, String>?,
+    connecting: Boolean,
+    connectError: String?,
     profiles: List<Profile>?,
     parentalOff: Boolean,
     refreshing: Boolean,
@@ -133,8 +129,8 @@ fun OnboardingScreen(
                             RouterForm(
                                 initialHost = initialHost,
                                 hasPassword = hasPassword,
-                                busy = connectBusy,
-                                result = connectResult,
+                                busy = connecting,
+                                error = connectError,
                                 buttonText = stringResource(R.string.wiz_connect),
                                 onSave = onConnect,
                             )
@@ -227,10 +223,10 @@ private fun ProfilesStep(
 ) {
     Title(stringResource(R.string.wiz_profiles_title))
     when {
-        profiles == null && routerError != null -> Notice(routerError)
+        profiles == null && routerError != null -> WarningCard(routerError)
         profiles == null -> Body(stringResource(R.string.contacting_router))
         profiles.isEmpty() -> {
-            Notice(stringResource(R.string.empty_title))
+            WarningCard(stringResource(R.string.empty_title))
             Body(stringResource(R.string.empty_body))
         }
         else -> {
@@ -239,11 +235,10 @@ private fun ProfilesStep(
         }
     }
     if (parentalOff) {
-        Notice(stringResource(R.string.banner_parental_off))
-        Button(
-            onClick = onEnableParental,
-            colors = ButtonDefaults.buttonColors(containerColor = Palette.Coral, contentColor = Palette.NightDeep),
-        ) { Text(stringResource(R.string.action_turn_on_parental)) }
+        WarningCard(
+            stringResource(R.string.banner_parental_off),
+            action = stringResource(R.string.action_turn_on_parental) to onEnableParental,
+        )
     }
     Text(stringResource(R.string.wiz_profiles_tip), style = MaterialTheme.typography.bodyMedium, color = Palette.Lavender)
     OutlinedButton(onClick = onCheckAgain, enabled = !refreshing) {
@@ -257,16 +252,7 @@ private fun ProfilesStep(
 private fun ProfileRow(p: Profile) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = Palette.Card) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).background(Brush.linearGradient(listOf(Palette.Mint, Palette.Mint.copy(alpha = 0.55f))), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    p.name.trim().take(1).uppercase().ifEmpty { "?" },
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Palette.NightDeep,
-                )
-            }
+            Avatar(p.name, Palette.Mint, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text)
@@ -279,23 +265,12 @@ private fun ProfileRow(p: Profile) {
 }
 
 @Composable
-private fun Notice(text: String) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.errorContainer) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = Palette.Coral)
-            Spacer(Modifier.width(12.dp))
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-        }
-    }
-}
-
-@Composable
 private fun PermissionsStep() {
     val context = LocalContext.current
-    var notifications by remember { mutableStateOf(notificationsGranted(context)) }
+    var notifications by remember { mutableStateOf(Notifier.canPost(context)) }
     var background by remember { mutableStateOf(ignoresBatteryOptimizations(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        notifications = notificationsGranted(context)
+        notifications = Notifier.canPost(context)
         background = ignoresBatteryOptimizations(context)
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifications = it }
@@ -338,10 +313,7 @@ private fun PermissionRow(icon: ImageVector, title: String, description: String,
                     Text(stringResource(R.string.wiz_allowed), style = MaterialTheme.typography.labelLarge, color = Palette.Mint)
                 }
             } else {
-                Button(
-                    onClick = onAllow,
-                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Mint, contentColor = Palette.NightDeep),
-                ) { Text(stringResource(R.string.wiz_allow)) }
+                Button(onClick = onAllow, colors = accentColors(Palette.Mint)) { Text(stringResource(R.string.wiz_allow)) }
             }
         }
     }
@@ -354,8 +326,8 @@ private fun WizardButtons(
     onGo: (WizardStep) -> Unit,
     onFinish: () -> Unit,
 ) {
-    val prev = WizardStep.entries.getOrNull(step.ordinal - 1)
-    val next = WizardStep.entries.getOrNull(step.ordinal + 1)
+    val prev = step.prev
+    val next = step.next
     Row(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -364,7 +336,7 @@ private fun WizardButtons(
             TextButton(onClick = { onGo(prev) }) { Text(stringResource(R.string.action_back), color = Palette.TextDim) }
         }
         Spacer(Modifier.weight(1f))
-        val primary = ButtonDefaults.buttonColors(containerColor = Palette.Amber, contentColor = Palette.NightDeep)
+        val primary = accentColors(Palette.Amber)
         when {
             step == WizardStep.Welcome -> Button(
                 onClick = { onGo(WizardStep.Router) },
@@ -382,10 +354,6 @@ private fun WizardButtons(
         }
     }
 }
-
-private fun notificationsGranted(context: Context) =
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
 private fun ignoresBatteryOptimizations(context: Context) =
     context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)

@@ -6,10 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import app.childinet.ChildInetApp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Timer alarms and notification buttons: "Turn on now", "+10 min", "Cancel". */
 class TimerReceiver : BroadcastReceiver() {
@@ -17,17 +14,14 @@ class TimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         val controller = (context.applicationContext as ChildInetApp).graph.controller
-        val pending = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                when (intent.action) {
-                    ACTION_ALARM -> controller.onAlarm(id)
-                    ACTION_ENABLE_NOW -> controller.enableFromNotification(id)
-                    ACTION_EXTEND -> controller.extend(id, intent.getIntExtra(EXTRA_MINUTES, 10))
-                    ACTION_CANCEL -> controller.cancelTimer(id)
-                }
-            } finally {
-                pending.finish()
+        launchAsync {
+            when (intent.action) {
+                // goAsync gives only a few seconds; if the router is slow, a worker finishes the job.
+                ACTION_ALARM -> withTimeoutOrNull(ALARM_BUDGET_MS) { controller.onAlarm(id) }
+                    ?: ScheduleWorker.enqueue(context, id)
+                ACTION_ENABLE_NOW -> controller.enableFromNotification(id)
+                ACTION_EXTEND -> controller.extend(id, intent.getIntExtra(EXTRA_MINUTES, 10))
+                ACTION_CANCEL -> controller.cancelTimer(id)
             }
         }
     }
@@ -39,6 +33,7 @@ class TimerReceiver : BroadcastReceiver() {
         private const val ACTION_CANCEL = "app.childinet.action.CANCEL"
         private const val EXTRA_ID = "id"
         private const val EXTRA_MINUTES = "minutes"
+        private const val ALARM_BUDGET_MS = 8_000L
 
         fun alarmIntent(context: Context, id: String) = pending(context, id, ACTION_ALARM)
 
