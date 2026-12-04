@@ -1,0 +1,71 @@
+name: Router compatibility report
+description: Tell us whether Kids Internet works with your TP-Link router
+title: "[Router] <model> <hardware version>, firmware <version>"
+labels: ["router-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! Reports like this decide which routers go into the "Tested routers" table.
+        **Please don't paste passwords, MAC addresses or screenshots with personal data.**
+  - type: input
+    id: model
+    attributes:
+      label: Router model
+      description: As printed on the label, e.g. "Archer AX55".
+      placeholder: Archer AX55
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware version
+      description: The "Ver" on the label under the router, e.g. "v1.0" or "v2".
+      placeholder: v1.0
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: In the router's web interface, usually under System → Firmware Update.
+      placeholder: 1.1.2 Build 20240101 rel.12345(5553)
+    validations:
+      required: true
+  - type: input
+    id: region
+    attributes:
+      label: Region / country (optional)
+      description: Firmware differs between regions (EU, US, …).
+  - type: checkboxes
+    id: results
+    attributes:
+      label: What worked?
+      description: Tick everything you checked and saw working.
+      options:
+        - label: The app connected with the router password (setup wizard, step 2)
+        - label: My Parental Controls profiles showed up in the app
+        - label: Pausing the internet worked (the device lost internet)
+        - label: Turning it back on worked
+        - label: A timer turned the internet off and back on by itself
+  - type: textarea
+    id: problems
+    attributes:
+      label: What didn't work?
+      description: The error text shown by the app, or what happened instead.
+      placeholder: e.g. "Router 192.168.0.1 doesn't look like a TP-Link router"
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version (optional)
+      placeholder: Pixel 8, Android 15
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: From the release you installed.
+      placeholder: v0.1
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else

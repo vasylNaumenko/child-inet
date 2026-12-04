@@ -45,10 +45,20 @@
 ## Requirements
 
 - A TP-Link router with the current web interface and **Parental Controls profiles** with an internet pause switch.
-  Tested on **Archer AX23 v2, firmware 1.10.2**. Other Archer models with the same web UI (the one that encrypts
-  requests with RSA + AES) will likely work too; reports are welcome.
+  See [Tested routers](#tested-routers). Other Archer models with the same web UI (the one that encrypts
+  requests with RSA + AES) will likely work too.
 - Android 8.0 or newer.
 - The phone running the app must be on the same home network as the router.
+
+## Tested routers
+
+| Router | Hardware | Firmware | Result |
+| --- | --- | --- | --- |
+| Archer AX23 | v2 | 1.10.2 | ✅ Connects, lists profiles, pause / resume, timers |
+
+Tried it on another model? Please
+[open a router compatibility report](https://github.com/vasylNaumenko/child-inet/issues/new?template=router-report.yml),
+even if it didn't work. The model, hardware version and firmware are on the router's label and in its web interface.
 
 ## Setup
 
