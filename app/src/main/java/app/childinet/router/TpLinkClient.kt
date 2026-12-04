@@ -26,7 +26,20 @@ class RouterException(val reason: Reason, val detail: String? = null, cause: Thr
 data class ProfileDevice(val name: String, val mac: String)
 
 /** A TP-Link parental control profile; the internet pause applies to the whole profile. */
-data class Profile(val id: String, val name: String, val internetBlocked: Boolean?, val devices: List<ProfileDevice>)
+data class Profile(
+    val id: String,
+    val name: String,
+    val internetBlocked: Boolean?,
+    val devices: List<ProfileDevice>,
+    /** The router's "Internet Allowed Time": 7 days (Monday first) × 24 hours, true = allowed; null if unknown. */
+    val allowedHours: List<List<Boolean>>? = null,
+) {
+    /**
+     * Whether the router's Allowed Time lets this profile online at [hour] on [dayOfWeek] (1 = Monday … 7 = Sunday).
+     * Outside it the router blocks the profile by itself ("Bed Time"), even when it isn't paused.
+     */
+    fun allowedAt(dayOfWeek: Int, hour: Int): Boolean? = allowedHours?.getOrNull(dayOfWeek - 1)?.getOrNull(hour)
+}
 
 data class RouterState(val parentalControlsOn: Boolean?, val profiles: List<Profile>)
 
@@ -230,9 +243,17 @@ class TpLinkClient(host: String, private val password: String) {
                         val mac = d.optString("mac").uppercase()
                         ProfileDevice(d.optString("name").ifBlank { mac }, mac)
                     },
+                    allowedHours = parseAllowedHours(o),
                 )
             }
         }
+
+        /** `mon_time` … `sun_time`: 24 flags per day, 1 = internet allowed that hour. Null if any day is missing. */
+        private fun parseAllowedHours(o: JSONObject): List<List<Boolean>>? =
+            listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun").map { day ->
+                val hours = o.optJSONArray("${day}_time")?.takeIf { it.length() == 24 } ?: return null
+                (0 until 24).map { h -> hours.opt(h).asBool() == true }
+            }
 
         private fun Any?.asBool(): Boolean? = when (this) {
             is Boolean -> this

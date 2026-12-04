@@ -44,6 +44,24 @@ class TpLinkLiveTest {
     }
 
     /**
+     * Dumps arbitrary read-only endpoints, for debugging. Each item is `path@operation` (read or load), e.g.
+     * LIVE_DUMP='/admin/access_control?form=mode@read,/admin/dhcps?form=client@load'
+     * Run together with RUN_LIVE_ROUTER_TEST=1. Note: each call logs out an admin logged in elsewhere.
+     */
+    @Test
+    fun dumpEndpoints() {
+        val spec = System.getenv("LIVE_DUMP").orEmpty()
+        assumeTrue("LIVE_DUMP is not set", spec.isNotBlank())
+        val client = client("RUN_LIVE_ROUTER_TEST")
+        spec.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { item ->
+            val path = item.substringBefore('@')
+            val operation = item.substringAfter('@', "read")
+            val result = runCatching { runBlocking { client.debugCall(path, operation) } }
+            println("LIVE dump $path ($operation):\n" + result.getOrElse { "ERROR ${it.message}" })
+        }
+    }
+
+    /**
      * Changes the router state: pauses the profile for LIVE_HOLD_SECONDS, then always resumes it.
      * Run: RUN_LIVE_ROUTER_WRITE=1 LIVE_PROFILE_ID=0 LIVE_HOLD_SECONDS=20 ./gradlew ... --tests '*TpLinkLiveTest.pauseAndResume'
      */

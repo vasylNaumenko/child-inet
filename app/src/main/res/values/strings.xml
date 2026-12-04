@@ -103,4 +103,8 @@
     <string name="wiz_allow">Allow</string>
     <string name="wiz_allowed">Allowed</string>
     <string name="wiz_finish">Finish</string>
+    <string name="phase_router_schedule">Router schedule</string>
+    <string name="warn_allowed_time">The router’s Internet Allowed Time blocks this profile right now. Change it in the router’s Parental Controls.</string>
+    <string name="profile_blocked_by_schedule">Blocked now by the router’s Allowed Time</string>
+    <string name="wiz_allowed_time_tip">Keep each profile’s Internet Allowed Time at 00:00–24:00 and let the app handle the timing. An empty Allowed Time blocks the internet all day.</string>
 </resources>

@@ -103,4 +103,8 @@
     <string name="wiz_allow">Дозволити</string>
     <string name="wiz_allowed">Дозволено</string>
     <string name="wiz_finish">Готово</string>
+    <string name="phase_router_schedule">Розклад роутера</string>
+    <string name="warn_allowed_time">Зараз цей профіль блокує «Дозволений час» на роутері. Змініть його в батьківському контролі роутера.</string>
+    <string name="profile_blocked_by_schedule">Зараз заблоковано «Дозволеним часом» роутера</string>
+    <string name="wiz_allowed_time_tip">Залиште в профілів «Дозволений час» 00:00–24:00 — таймерами керує застосунок. Порожній дозволений час блокує інтернет на весь день.</string>
 </resources>

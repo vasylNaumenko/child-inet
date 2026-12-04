@@ -103,4 +103,8 @@
     <string name="wiz_allow">Zezwól</string>
     <string name="wiz_allowed">Zezwolono</string>
     <string name="wiz_finish">Gotowe</string>
+    <string name="phase_router_schedule">Harmonogram routera</string>
+    <string name="warn_allowed_time">Dozwolony czas w routerze blokuje teraz ten profil. Zmień go w kontroli rodzicielskiej routera.</string>
+    <string name="profile_blocked_by_schedule">Teraz zablokowany przez dozwolony czas routera</string>
+    <string name="wiz_allowed_time_tip">Ustaw dozwolony czas każdego profilu na 00:00–24:00, a czasem niech zarządza aplikacja. Pusty dozwolony czas blokuje internet przez cały dzień.</string>
 </resources>

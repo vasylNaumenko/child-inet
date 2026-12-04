@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDateTime
 
 enum class Screen { Onboarding, Home, Settings }
 
@@ -51,6 +52,8 @@ data class ProfileCard(
     val schedule: Schedule?,
     val preset: Preset,
     val busy: Boolean,
+    /** The router's Internet Allowed Time blocks the profile right now (its own "Bed Time"). */
+    val outsideAllowedTime: Boolean = false,
 )
 
 /** Router connection status shown in the header. */
@@ -99,6 +102,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val cards: StateFlow<List<ProfileCard>> =
         combine(storage.profiles, storage.schedules, storage.presets, routerState, busy) { cached, schedules, presets, state, busyIds ->
             val profiles = state?.profiles ?: cached.map { Profile(it.id, it.name, null, emptyList()) }
+            val now = LocalDateTime.now()
             profiles.map { p ->
                 ProfileCard(
                     id = p.id,
@@ -108,6 +112,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     schedule = schedules[p.id],
                     preset = presets[p.id] ?: Storage.DEFAULT_PRESET,
                     busy = p.id in busyIds,
+                    outsideAllowedTime = p.allowedAt(now.dayOfWeek.value, now.hour) == false,
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())

@@ -103,4 +103,8 @@
     <string name="wiz_allow">Consenti</string>
     <string name="wiz_allowed">Consentito</string>
     <string name="wiz_finish">Fine</string>
+    <string name="phase_router_schedule">Orario del router</string>
+    <string name="warn_allowed_time">L’orario consentito del router blocca questo profilo in questo momento. Modificalo nel controllo parentale del router.</string>
+    <string name="profile_blocked_by_schedule">Bloccato ora dall’orario consentito del router</string>
+    <string name="wiz_allowed_time_tip">Lascia l’orario consentito di ogni profilo su 00:00–24:00 e lascia gestire i tempi all’app. Un orario vuoto blocca internet tutto il giorno.</string>
 </resources>

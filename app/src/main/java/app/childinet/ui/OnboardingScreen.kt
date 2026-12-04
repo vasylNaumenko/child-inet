@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.childinet.R
 import app.childinet.control.Notifier
 import app.childinet.router.Profile
+import java.time.LocalDateTime
 
 /** First-run wizard: welcome → router → profiles → permissions. */
 @Composable
@@ -231,7 +232,8 @@ private fun ProfilesStep(
         }
         else -> {
             Body(stringResource(R.string.wiz_profiles_found))
-            profiles.forEach { ProfileRow(it) }
+            val now = LocalDateTime.now()
+            profiles.forEach { ProfileRow(it, blockedNow = it.allowedAt(now.dayOfWeek.value, now.hour) == false) }
         }
     }
     if (parentalOff) {
@@ -241,6 +243,7 @@ private fun ProfilesStep(
         )
     }
     Text(stringResource(R.string.wiz_profiles_tip), style = MaterialTheme.typography.bodyMedium, color = Palette.Lavender)
+    Text(stringResource(R.string.wiz_allowed_time_tip), style = MaterialTheme.typography.bodyMedium, color = Palette.Lavender)
     OutlinedButton(onClick = onCheckAgain, enabled = !refreshing) {
         Icon(Icons.Filled.Refresh, contentDescription = null, Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
@@ -249,7 +252,7 @@ private fun ProfilesStep(
 }
 
 @Composable
-private fun ProfileRow(p: Profile) {
+private fun ProfileRow(p: Profile, blockedNow: Boolean) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = Palette.Card) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(p.name, Palette.Mint, size = 40.dp)
@@ -258,6 +261,9 @@ private fun ProfileRow(p: Profile) {
                 Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text)
                 if (p.devices.isNotEmpty()) {
                     Text(p.devices.joinToString { it.name }, style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
+                }
+                if (blockedNow) {
+                    Text(stringResource(R.string.profile_blocked_by_schedule), style = MaterialTheme.typography.bodySmall, color = Palette.Coral)
                 }
             }
         }

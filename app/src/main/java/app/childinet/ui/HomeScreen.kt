@@ -84,6 +84,7 @@ private enum class Phase(val color: Color, @StringRes val label: Int) {
     Playing(Palette.Amber, R.string.phase_playing),
     Resting(Palette.Lavender, R.string.phase_resting),
     Blocked(Palette.Coral, R.string.phase_blocked),
+    RouterSchedule(Palette.Coral, R.string.phase_router_schedule),
     Unknown(Palette.TextDim, R.string.phase_unknown),
 }
 
@@ -252,6 +253,7 @@ private fun ProfileCardView(
         s?.playing == true -> Phase.Playing
         s != null -> Phase.Resting
         card.blocked == true -> Phase.Blocked
+        card.outsideAllowedTime -> Phase.RouterSchedule
         card.blocked == false -> Phase.Online
         else -> Phase.Unknown
     }
@@ -286,6 +288,7 @@ private fun ProfileCardView(
                     trackColor = phase.color.copy(alpha = 0.15f),
                 )
             }
+            if (card.outsideAllowedTime) WarningCard(stringResource(R.string.warn_allowed_time))
             when (phase) {
                 Phase.Playing -> PlayingBody(s!!, card.busy, onExtend, onCancelTimer, onStopNow = { onStopNow(s.offMinutes) })
                 Phase.Resting -> RestingBody(s!!, card.busy, onAllow)

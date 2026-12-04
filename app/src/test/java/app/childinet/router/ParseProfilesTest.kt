@@ -31,6 +31,23 @@ class ParseProfilesTest {
     }
 
     @Test
+    fun allowedTimeIsReadPerDayAndHour() {
+        val day = { allowed: IntRange -> (0 until 24).joinToString(",", "[", "]") { if (it in allowed) "1" else "0" } }
+        val week = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun").joinToString(",") { d ->
+            "\"${d}_time\": ${if (d == "sun") day(IntRange.EMPTY) else day(6..21)}"
+        }
+        val p = TpLinkClient.parseProfiles(JSONArray("[{\"owner_id\": \"0\", \"name\": \"Tablet\", $week}]")).single()
+        assertEquals(true, p.allowedAt(dayOfWeek = 1, hour = 6))
+        assertEquals(false, p.allowedAt(dayOfWeek = 1, hour = 22))
+        // An empty day means no internet at all that day (the router shows its Bed Time page).
+        assertEquals(false, p.allowedAt(dayOfWeek = 7, hour = 12))
+    }
+
+    @Test
+    fun missingScheduleIsUnknown() =
+        assertEquals(null, TpLinkClient.parseProfiles(JSONArray(response))[0].allowedAt(1, 12))
+
+    @Test
     fun emptyListComesAsObject() =
         assertEquals(emptyList<Profile>(), TpLinkClient.parseProfiles(JSONObject("{}")))
 }

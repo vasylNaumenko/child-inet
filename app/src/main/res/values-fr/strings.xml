@@ -103,4 +103,8 @@
     <string name="wiz_allow">Autoriser</string>
     <string name="wiz_allowed">Autorisé</string>
     <string name="wiz_finish">Terminer</string>
+    <string name="phase_router_schedule">Horaire du routeur</string>
+    <string name="warn_allowed_time">L’horaire d’accès autorisé du routeur bloque ce profil en ce moment. Modifiez-le dans le contrôle parental du routeur.</string>
+    <string name="profile_blocked_by_schedule">Bloqué maintenant par l’horaire autorisé du routeur</string>
+    <string name="wiz_allowed_time_tip">Laissez l’horaire autorisé de chaque profil sur 00:00–24:00 et laissez l’app gérer le temps. Un horaire vide bloque Internet toute la journée.</string>
 </resources>

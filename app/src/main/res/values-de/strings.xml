@@ -103,4 +103,8 @@
     <string name="wiz_allow">Erlauben</string>
     <string name="wiz_allowed">Erlaubt</string>
     <string name="wiz_finish">Fertig</string>
+    <string name="phase_router_schedule">Router-Zeitplan</string>
+    <string name="warn_allowed_time">Die erlaubte Internetzeit des Routers sperrt dieses Profil gerade. Ändere sie in der Kindersicherung des Routers.</string>
+    <string name="profile_blocked_by_schedule">Gerade durch die erlaubte Zeit des Routers gesperrt</string>
+    <string name="wiz_allowed_time_tip">Lass die erlaubte Internetzeit jedes Profils auf 00:00–24:00 und überlass die Zeiten der App. Eine leere erlaubte Zeit sperrt das Internet den ganzen Tag.</string>
 </resources>

@@ -63,7 +63,9 @@ even if it didn't work. The model, hardware version and firmware are on the rout
 ## Setup
 
 1. In the router's web interface (usually http://192.168.0.1) or the TP-Link Tether app, open **Parental Controls** and
-   create **one profile per device**, e.g. "Tablet" and "Console". No time limits or filters are needed.
+   create **one profile per device**, e.g. "Tablet" and "Console". No time limits or filters are needed. Keep the
+   profile's **Internet Allowed Time** at 00:00–24:00: an empty Allowed Time blocks the internet all day, and the app
+   warns when the router's schedule is blocking a profile.
 2. On the child's device, make sure its Wi‑Fi MAC address doesn't rotate (iOS: *Private Wi‑Fi Address* → *Fixed* or
    *Off*), otherwise the router stops recognizing it.
 3. Install the app and follow the wizard: enter the router's web interface password, check that the profiles show up,
