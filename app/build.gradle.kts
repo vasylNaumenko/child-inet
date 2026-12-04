@@ -34,7 +34,7 @@ android {
         compose = true
     }
 
-    // Язык приложения можно выбрать в системных настройках (Android 13+): список берётся из values-*.
+    // Lets users pick the app language in system settings (Android 13+); the list comes from values-*.
     androidResources {
         generateLocaleConfig = true
     }

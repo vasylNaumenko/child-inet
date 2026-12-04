@@ -80,7 +80,7 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
-/** Состояние профиля, как его видит родитель. */
+/** Profile state as the parent sees it. */
 private enum class Phase(val color: Color, @StringRes val label: Int) {
     Online(Palette.Mint, R.string.phase_online),
     Playing(Palette.Amber, R.string.phase_playing),
@@ -164,7 +164,7 @@ fun HomeScreen(
     }
 }
 
-// ---- шапка ----
+// ---- header ----
 
 @Composable
 private fun Header(link: Link, refreshing: Boolean, onRefresh: () -> Unit, onSettings: () -> Unit) {
@@ -192,7 +192,7 @@ private fun Header(link: Link, refreshing: Boolean, onRefresh: () -> Unit, onSet
             style = MaterialTheme.typography.headlineMedium.copy(fontSize = 34.sp, lineHeight = 38.sp),
             color = Palette.Text,
         )
-        // Кнопки внизу шапки: наверху справа луна, её не закрываем.
+        // Buttons sit at the bottom of the header so they don't cover the moon in the top right.
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -242,7 +242,7 @@ private fun Pill(color: Color, text: String, background: Color = color.copy(alph
     }
 }
 
-// ---- карточка профиля ----
+// ---- profile card ----
 
 @Composable
 private fun ProfileCardView(
@@ -523,7 +523,7 @@ private fun TimerRow(color: Color, left: Long, total: Long, caption: String, tit
     }
 }
 
-// ---- прочее ----
+// ---- misc ----
 
 @Composable
 private fun Banner(text: String, modifier: Modifier = Modifier, action: Pair<String, () -> Unit>? = null) {

@@ -9,7 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/** Будильники не переживают перезагрузку — ставим их заново, просроченные таймеры доделываем. */
+/** Alarms don't survive a reboot: schedule them again and finish timers that are already due. */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {

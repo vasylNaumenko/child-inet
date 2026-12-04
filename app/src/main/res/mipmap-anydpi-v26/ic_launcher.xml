@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Рисунок — art/icon_source.jpg (Grok Imagine), нарезан под 108dp-слой; монохром — для тематических иконок Android 13+. -->
+<!-- Artwork: art/icon_source.jpg (Grok Imagine), cut to a 108dp layer; monochrome is for Android 13+ themed icons. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@mipmap/ic_launcher_art" />
     <foreground android:drawable="@android:color/transparent" />

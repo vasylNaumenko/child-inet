@@ -4,7 +4,7 @@ import android.app.AlarmManager
 import android.content.Context
 import android.os.Build
 
-/** Будильник на момент, когда интернет надо включить обратно; срабатывает и в режиме сна. */
+/** Alarm for the next timer step; fires in Doze too. */
 class AlarmScheduler(private val context: Context) {
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
 

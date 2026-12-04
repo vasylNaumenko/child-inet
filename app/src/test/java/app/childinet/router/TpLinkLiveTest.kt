@@ -6,9 +6,9 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Проверка на настоящем роутере, только чтение: вход → профили → выход.
- * Запуск: RUN_LIVE_ROUTER_TEST=1 ./gradlew :app:testDebugUnitTest --tests '*TpLinkLiveTest*' --rerun
- * Адрес и пароль — из .env.secret в корне проекта (см. .env.secret.example).
+ * Checks against a real router, read-only: login → profiles → logout.
+ * Run: RUN_LIVE_ROUTER_TEST=1 ./gradlew :app:testDebugUnitTest --tests '*TpLinkLiveTest*' --rerun
+ * Address and password come from .env.secret in the project root (see .env.secret.example).
  */
 class TpLinkLiveTest {
 
@@ -22,11 +22,11 @@ class TpLinkLiveTest {
 
     @Test
     fun readProfiles() {
-        assumeTrue("RUN_LIVE_ROUTER_TEST не задан", System.getenv("RUN_LIVE_ROUTER_TEST") == "1")
+        assumeTrue("RUN_LIVE_ROUTER_TEST is not set", System.getenv("RUN_LIVE_ROUTER_TEST") == "1")
         val s = secrets()
         val host = s["TPLINK_HOST"].orEmpty().ifEmpty { "192.168.0.1" }
         val password = s["TPLINK_PASSWORD"].orEmpty()
-        assumeTrue("Нет TPLINK_PASSWORD в .env.secret", password.isNotEmpty())
+        assumeTrue("No TPLINK_PASSWORD in .env.secret", password.isNotEmpty())
 
         val client = TpLinkClient(host, password)
         val state = runBlocking { client.state() }
@@ -41,15 +41,15 @@ class TpLinkLiveTest {
     }
 
     /**
-     * Меняет состояние роутера: пауза профиля на LIVE_HOLD_SECONDS, затем снятие паузы (в любом случае).
-     * Запуск: RUN_LIVE_ROUTER_WRITE=1 LIVE_PROFILE_ID=0 LIVE_HOLD_SECONDS=20 ./gradlew ... --tests '*TpLinkLiveTest.pauseAndResume'
+     * Changes the router state: pauses the profile for LIVE_HOLD_SECONDS, then always resumes it.
+     * Run: RUN_LIVE_ROUTER_WRITE=1 LIVE_PROFILE_ID=0 LIVE_HOLD_SECONDS=20 ./gradlew ... --tests '*TpLinkLiveTest.pauseAndResume'
      */
     @Test
     fun pauseAndResume() {
-        assumeTrue("RUN_LIVE_ROUTER_WRITE не задан", System.getenv("RUN_LIVE_ROUTER_WRITE") == "1")
+        assumeTrue("RUN_LIVE_ROUTER_WRITE is not set", System.getenv("RUN_LIVE_ROUTER_WRITE") == "1")
         val s = secrets()
         val password = s["TPLINK_PASSWORD"].orEmpty()
-        assumeTrue("Нет TPLINK_PASSWORD в .env.secret", password.isNotEmpty())
+        assumeTrue("No TPLINK_PASSWORD in .env.secret", password.isNotEmpty())
         val client = TpLinkClient(s["TPLINK_HOST"].orEmpty().ifEmpty { "192.168.0.1" }, password)
         val id = System.getenv("LIVE_PROFILE_ID") ?: "0"
         val hold = (System.getenv("LIVE_HOLD_SECONDS") ?: "20").toLong()
@@ -59,7 +59,7 @@ class TpLinkLiveTest {
         println("LIVE before: blocked=${blocked()}")
         try {
             runBlocking { client.setInternetBlocked(id, true) }
-            println("LIVE paused: blocked=${blocked()} — держу $hold с")
+            println("LIVE paused: blocked=${blocked()} — holding for $hold s")
             Thread.sleep(hold * 1000)
         } finally {
             runBlocking { client.setInternetBlocked(id, false) }

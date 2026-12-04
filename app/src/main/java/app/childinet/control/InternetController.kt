@@ -12,7 +12,7 @@ import app.childinet.router.RouterState
 import app.childinet.router.TpLinkClient
 import kotlinx.coroutines.CancellationException
 
-/** Один клиент на текущие адрес и пароль; пересоздаётся, когда их меняют. */
+/** One client for the current address and password; recreated when they change. */
 class RouterProvider(private val storage: Storage) {
     private var cached: Pair<String, TpLinkClient>? = null
 
@@ -33,8 +33,8 @@ class RouterProvider(private val storage: Storage) {
 }
 
 /**
- * Все действия с интернетом профиля: из UI, из уведомления, по будильнику и из повторов.
- * «Выключить» = пауза интернета у профиля родительского контроля на роутере.
+ * Every internet action for a profile: from the UI, notifications, alarms and retries.
+ * "Turn off" means pausing the internet of a parental control profile on the router.
  */
 class InternetController(
     private val context: Context,
@@ -43,7 +43,7 @@ class InternetController(
     private val alarms: AlarmScheduler,
     private val notifier: Notifier,
 ) {
-    /** Состояние с роутера; заодно обновляет кэш имён профилей. */
+    /** State from the router; also refreshes the cached profile names. */
     suspend fun loadState(): RouterState {
         val state = routers.client().state()
         storage.saveProfiles(state.profiles.map { SavedProfile(it.id, it.name) })
@@ -52,7 +52,7 @@ class InternetController(
 
     suspend fun enableParentalControls() = routers.client().enableParentalControls()
 
-    /** Дать поиграть [playMinutes] (0 — выключить сразу), потом выключить на [offMinutes]. */
+    /** Let them play for [playMinutes] (0 = block right away), then go offline for [offMinutes]. */
     suspend fun start(id: String, playMinutes: Int, offMinutes: Int) {
         storage.savePreset(id, Preset(playMinutes, offMinutes))
         val now = System.currentTimeMillis()
@@ -61,14 +61,14 @@ class InternetController(
             ScheduleWorker.cancel(context, id)
             rest(id, now, now + offMinutes * MINUTE, offMinutes)
         } else {
-            // Если интернет был выключен — включаем на время игры.
+            // If the internet was off, turn it on for the play time.
             routers.client().setInternetBlocked(id, false)
             ScheduleWorker.cancel(context, id)
             play(id, Schedule(phaseStart = now, blockAt = now + playMinutes * MINUTE, offMinutes = offMinutes))
         }
     }
 
-    /** Докинуть времени игры. Роутер не трогаем — сдвигается только момент выключения. */
+    /** Add play time. The router isn't touched; only the block moment moves. */
     fun extend(id: String, minutes: Int): Boolean {
         val s = storage.schedules.value[id]?.takeIf { it.playing } ?: return false
         val from = maxOf(s.blockAt!!, System.currentTimeMillis())
@@ -76,7 +76,7 @@ class InternetController(
         return true
     }
 
-    /** Отменить таймер; интернет остаётся как есть. */
+    /** Cancel the timer; the internet stays as it is. */
     fun cancelTimer(id: String) {
         stopSchedule(id)
         ScheduleWorker.cancel(context, id)
@@ -88,29 +88,29 @@ class InternetController(
         cancelTimer(id)
     }
 
-    /** Выключить без таймера — до ручного включения. */
+    /** Turn off without a timer, until turned on manually. */
     suspend fun block(id: String) {
         routers.client().setInternetBlocked(id, true)
         cancelTimer(id)
     }
 
     /**
-     * Сработал будильник (или повтор из WorkManager): выполнить то, что подошло по времени.
-     * true — сделано или делать нечего; false — роутер недоступен, нужен повтор.
+     * An alarm (or a WorkManager retry) fired: run the step that is due.
+     * true: done or nothing to do; false: the router is unreachable and a retry is needed.
      */
     suspend fun onAlarm(id: String, fromWorker: Boolean = false): Boolean {
         val s = storage.schedules.value[id] ?: return true
         val due = s.nextAt ?: return true
         val now = System.currentTimeMillis()
         if (due > now + EARLY_TOLERANCE_MS) {
-            alarms.schedule(id, due) // таймер успели продлить
+            alarms.schedule(id, due) // the timer was extended meanwhile
             return true
         }
         return try {
             if (s.playing) {
                 val end = s.blockAt!! + s.offMinutes * MINUTE
                 if (end <= now) {
-                    // Всё время отдыха роутер был недоступен — выключать уже незачем.
+                    // The router was unreachable for the whole break; no point in blocking now.
                     stopSchedule(id)
                     notifier.cancel(id)
                 } else {
@@ -132,7 +132,7 @@ class InternetController(
         }
     }
 
-    /** Кнопка «Включить сейчас» в уведомлении. */
+    /** The "Turn on now" notification button. */
     suspend fun enableFromNotification(id: String) {
         try {
             allow(id)
@@ -144,7 +144,7 @@ class InternetController(
         }
     }
 
-    /** После перезагрузки, обновления приложения и при открытии: будильники и просроченные таймеры. */
+    /** After a reboot, an app update or on launch: reschedule alarms and finish due timers. */
     suspend fun restoreTimers() {
         val now = System.currentTimeMillis()
         for ((id, s) in storage.schedules.value) {
@@ -171,7 +171,7 @@ class InternetController(
         notifier.show(id, storage.nameOf(id), s)
     }
 
-    /** Без отмены повтора: onAlarm зовётся и из самого ScheduleWorker. */
+    /** Doesn't cancel the retry: onAlarm is also called from ScheduleWorker itself. */
     private fun stopSchedule(id: String) {
         storage.clearSchedule(id)
         alarms.cancel(id)

@@ -9,7 +9,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Шифрует пароль роутера ключом, который не покидает Android Keystore. */
+/** Encrypts the router password with a key that never leaves the Android Keystore. */
 object SecretBox {
     private const val ALIAS = "router_password_key"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
@@ -21,7 +21,7 @@ object SecretBox {
         return Base64.encodeToString(sealed, Base64.NO_WRAP)
     }
 
-    /** null — если расшифровать не удалось (например, ключ пропал после переустановки). */
+    /** null if decryption failed (e.g. the key is gone after a reinstall). */
     fun decrypt(sealed: String): String? = runCatching {
         val all = Base64.decode(sealed, Base64.NO_WRAP)
         val cipher = Cipher.getInstance(TRANSFORMATION).apply {

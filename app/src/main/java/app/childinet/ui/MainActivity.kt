@@ -95,7 +95,7 @@ private fun App(vm: MainViewModel = viewModel()) {
 
         Screen.Home -> {
             NotificationPermissionRequest()
-            // Пока экран на виду — сверяемся с роутером раз в 30 секунд.
+            // While the screen is visible, sync with the router every 30 seconds.
             val lifecycleOwner = LocalLifecycleOwner.current
             LaunchedEffect(lifecycleOwner) {
                 lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {

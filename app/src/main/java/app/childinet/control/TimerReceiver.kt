@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/** Будильник таймера и кнопки уведомления: «Включить сейчас», «+10 мин», «Отменить». */
+/** Timer alarms and notification buttons: "Turn on now", "+10 min", "Cancel". */
 class TimerReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -49,7 +49,7 @@ class TimerReceiver : BroadcastReceiver() {
 
         fun cancelIntent(context: Context, id: String) = pending(context, id, ACTION_CANCEL)
 
-        /** data с id профиля делает PendingIntent уникальным для каждого профиля. */
+        /** The data URI with the profile id makes the PendingIntent unique per profile. */
         private fun pending(context: Context, id: String, action: String, extra: Intent.() -> Unit = {}): PendingIntent {
             val intent = Intent(context, TimerReceiver::class.java)
                 .setAction(action)

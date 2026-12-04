@@ -75,7 +75,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.childinet.R
 import app.childinet.router.Profile
 
-/** Мастер первого запуска: приветствие → роутер → профили → разрешения. */
+/** First-run wizard: welcome → router → profiles → permissions. */
 @Composable
 fun OnboardingScreen(
     step: WizardStep,
@@ -371,7 +371,7 @@ private fun WizardButtons(
                 modifier = Modifier.height(52.dp),
                 colors = primary,
             ) { Text(stringResource(R.string.wiz_start), style = MaterialTheme.typography.titleMedium) }
-            // С шага роутера дальше — только после успешной проверки (или если пароль уже сохранён).
+            // Leave the router step only after a successful check (or with a saved password).
             step == WizardStep.Router && !canGoNextFromRouter -> Unit
             next != null -> Button(onClick = { onGo(next) }, modifier = Modifier.height(52.dp), colors = primary) {
                 Text(stringResource(R.string.wiz_next), style = MaterialTheme.typography.titleMedium)
@@ -390,7 +390,7 @@ private fun notificationsGranted(context: Context) =
 private fun ignoresBatteryOptimizations(context: Context) =
     context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
-/** Системный диалог «Разрешить работу в фоне?»; если его нет — общий список исключений. */
+/** The system "allow background work?" dialog; falls back to the exemption list. */
 @SuppressLint("BatteryLife")
 private fun requestIgnoreBatteryOptimizations(context: Context) {
     val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))

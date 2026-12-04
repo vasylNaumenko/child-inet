@@ -115,7 +115,7 @@ fun SettingsScreen(
     }
 }
 
-/** Адрес и пароль роутера с кнопкой проверки — общая для настроек и мастера. */
+/** Router address and password with a test button, shared by settings and the wizard. */
 @Composable
 fun RouterForm(
     initialHost: String,

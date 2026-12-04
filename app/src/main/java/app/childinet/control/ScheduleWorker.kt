@@ -14,8 +14,8 @@ import app.childinet.ChildInetApp
 import java.util.concurrent.TimeUnit
 
 /**
- * Повтор шага таймера (выключить или включить), если роутер был недоступен
- * (например, телефон ушёл из дома). Ждёт Wi‑Fi и пробует снова.
+ * Retries a timer step (block or unblock) when the router was unreachable,
+ * e.g. the phone left home. Waits for Wi‑Fi and tries again.
  */
 class ScheduleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 

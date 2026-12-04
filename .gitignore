@@ -7,5 +7,5 @@ local.properties
 .kotlin/
 captures/
 
-# секреты
+# secrets
 .env.secret

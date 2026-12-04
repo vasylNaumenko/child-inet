@@ -19,7 +19,7 @@ import app.childinet.ui.MainActivity
 import java.text.DateFormat
 import java.util.Date
 
-/** Одно уведомление на профиль: «играет» → «отдыхает» → «включён» (или «жду роутер»). */
+/** One notification per profile: playing → on a break → back online (or waiting for the router). */
 class Notifier(private val context: Context) {
 
     fun createChannels() {

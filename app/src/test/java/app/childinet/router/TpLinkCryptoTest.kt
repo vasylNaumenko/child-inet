@@ -19,6 +19,7 @@ class TpLinkCryptoTest {
         return String(c.doFinal(BigInteger(hex, 16).toByteArray().let { if (it.size > 64) it.copyOfRange(it.size - 64, it.size) else it }))
     }
 
+    // Non-ASCII test strings on purpose: they check UTF-8 handling.
     @Test
     fun rsaIsStandardPkcs1AndFullLength() {
         val hex = TpLinkCrypto.rsaEncryptHex("секрет-123", key)

@@ -7,7 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 
-/** Цвета сняты с картинок: ночное небо шапки, мятная дуга и янтарный Wi‑Fi иконки. */
+/** Colors are taken from the artwork: the night sky of the header, the mint arc and amber Wi‑Fi of the icon. */
 object Palette {
     val Night = Color(0xFF0F1D3F)
     val NightDeep = Color(0xFF0A1433)
@@ -17,13 +17,13 @@ object Palette {
     val Text = Color(0xFFEEF1FF)
     val TextDim = Color(0xFFA6AFD6)
 
-    /** Интернет есть. */
+    /** Online. */
     val Mint = Color(0xFF7ED8B8)
-    /** Играет — идёт отсчёт до выключения. */
+    /** Playing: counting down to the block. */
     val Amber = Color(0xFFF5A83E)
-    /** Отдыхает — выключен по таймеру. */
+    /** On a break: offline by timer. */
     val Lavender = Color(0xFFAFA2FF)
-    /** Выключен без таймера / ошибка. */
+    /** Offline without a timer / error. */
     val Coral = Color(0xFFFF7282)
 }
 
@@ -64,7 +64,7 @@ private val typography = Typography().run {
     )
 }
 
-/** Одна ночная тема: картинки приложения тёмные и в светлой теме смотрелись бы чужими. */
+/** A single night theme: the artwork is dark and would look out of place in a light theme. */
 @Composable
 fun ChildInetTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = typography, content = content)

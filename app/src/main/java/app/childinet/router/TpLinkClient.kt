@@ -10,7 +10,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Ошибка связи с роутером; текст для человека собирает UI по [reason] (с переводом). */
+/** A router error; the UI builds the localized text from [reason]. */
 class RouterException(val reason: Reason, val detail: String? = null, cause: Throwable? = null) :
     Exception(reason.name + (detail?.let { ": $it" } ?: ""), cause) {
     enum class Reason {
@@ -21,15 +21,15 @@ class RouterException(val reason: Reason, val detail: String? = null, cause: Thr
 
 data class ProfileDevice(val name: String, val mac: String, val online: Boolean?)
 
-/** Профиль родительского контроля TP-Link; пауза интернета ставится на весь профиль. */
+/** A TP-Link parental control profile; the internet pause applies to the whole profile. */
 data class Profile(val id: String, val name: String, val internetBlocked: Boolean?, val devices: List<ProfileDevice>)
 
 data class RouterState(val parentalControlsOn: Boolean?, val profiles: List<Profile>)
 
 /**
- * Клиент веб-API TP-Link Archer (проверялся по коду AX23 v2, прошивка 1.10.x).
- * Каждая операция — отдельная сессия: вход → запросы → выход. Роутер держит одного
- * администратора, так что долгая сессия выкидывала бы человека из веб-интерфейса.
+ * Client for the TP-Link Archer web API (verified against AX23 v2, firmware 1.10.x).
+ * Each operation is its own session: login → requests → logout. The router allows a single
+ * administrator, so a long-lived session would keep a person locked out of the web interface.
  */
 class TpLinkClient(host: String, private val password: String) {
     private val base = "http://" + host.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
@@ -52,7 +52,7 @@ class TpLinkClient(host: String, private val password: String) {
         Unit
     }
 
-    /** Сырой ответ для отладки протокола из тестов. */
+    /** Raw response, for debugging the protocol from tests. */
     internal suspend fun debugCall(path: String, operation: String): String = session {
         call(path, listOf("operation" to operation)).toString(2)
     }
@@ -68,13 +68,13 @@ class TpLinkClient(host: String, private val password: String) {
         }
     }
 
-    // ---- вход ----
+    // ---- login ----
 
     private fun login(): Session {
         val keys = plainPost("/login?form=keys")
         val pwdKey = keys.optJSONArray("password")?.toRsaKey()
             ?: throw RouterException(RouterException.Reason.NotTpLink, base)
-        // Как веб-интерфейс: сначала без confirm; если вошёл кто-то ещё — повторяем с confirm=true.
+        // Like the web UI: first without confirm; if someone else is logged in, retry with confirm=true.
         return loginAttempt(pwdKey, confirm = false) ?: loginAttempt(pwdKey, confirm = true)
             ?: throw RouterException(RouterException.Reason.Busy)
     }
@@ -137,7 +137,7 @@ class TpLinkClient(host: String, private val password: String) {
 
     // ---- HTTP ----
 
-    /** Незашифрованные служебные запросы до входа; возвращает поле data. */
+    /** Unencrypted pre-login requests; returns the data field. */
     private fun plainPost(path: String): JSONObject {
         val (code, text) = httpPost("$base/cgi-bin/luci/;stok=$path", "operation=read", null)
         val json = parseJson(text) ?: throw RouterException(RouterException.Reason.NotTpLink, base)
@@ -155,7 +155,7 @@ class TpLinkClient(host: String, private val password: String) {
         val (code, text) = httpPost("$base/cgi-bin/luci/;stok=$stok$path", crypto.encryptRequest(plain, withAesKey), cookies)
         if (code == 403) throw RouterException(RouterException.Reason.SessionClosed)
         val outer = parseJson(text)
-            // На ошибках (HTTP 500) роутер отдаёт зашифрованный ответ без обёртки {"data": …}.
+            // On errors (HTTP 500) the router returns the encrypted body without the {"data": …} wrapper.
             ?: return runCatching { JSONObject(crypto.aesDecrypt(text)) }.getOrElse {
                 throw RouterException(RouterException.Reason.BadResponse, "HTTP $code")
             }
@@ -240,7 +240,7 @@ class TpLinkClient(host: String, private val password: String) {
         private fun JSONArray.toRsaKey(): RsaKey? =
             if (length() >= 2) RsaKey(optString(0), optString(1)) else null
 
-        /** Код ошибки может прийти в любом из полей — веб-интерфейс сводит их так же. */
+        /** The error code may come in any of these fields; the web UI merges them the same way. */
         private fun JSONObject.errorCode(): String =
             listOf("errorCode", "error", "error_code", "errorcode")
                 .firstNotNullOfOrNull { k -> opt(k)?.toString()?.takeIf { it.isNotBlank() && it != "null" } }

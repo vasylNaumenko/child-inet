@@ -34,21 +34,21 @@ import kotlinx.coroutines.withContext
 
 enum class Screen { Onboarding, Home, Settings }
 
-/** Шаги мастера первой настройки. */
+/** Steps of the first-run setup wizard. */
 enum class WizardStep { Welcome, Router, Profiles, Permissions }
 
 data class ProfileCard(
     val id: String,
     val name: String,
     val devices: List<ProfileDevice>,
-    /** Пауза на роутере; null — неизвестно (нет связи). */
+    /** Paused on the router; null if unknown (no connection). */
     val blocked: Boolean?,
     val schedule: Schedule?,
     val preset: Preset,
     val busy: Boolean,
 )
 
-/** Что показать в шапке про связь с роутером. */
+/** Router connection status shown in the header. */
 enum class Link { Connecting, Online, Offline }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -66,7 +66,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val routerState = MutableStateFlow<RouterState?>(null)
     private val busy = MutableStateFlow<Set<String>>(emptySet())
 
-    /** Профили с роутера для шага мастера; null — ещё не загружены. */
+    /** Profiles from the router for the wizard step; null until loaded. */
     val routerProfiles: StateFlow<List<Profile>?> = routerState.map { it?.profiles }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -90,7 +90,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
-    /** Профили с роутера; пока связи нет — последний известный список из кэша. */
+    /** Profiles from the router; the cached list while there is no connection. */
     val cards: StateFlow<List<ProfileCard>> =
         combine(storage.profiles, storage.schedules, storage.presets, routerState, busy) { cached, schedules, presets, state, busyIds ->
             val profiles = state?.profiles ?: cached.map { Profile(it.id, it.name, null, emptyList()) }
@@ -117,7 +117,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) { runCatching { controller.restoreTimers() } }
-        // Таймер сработал в фоне — сверяемся с роутером.
+        // A timer fired in the background: sync with the router.
         viewModelScope.launch {
             storage.schedules.map { m -> m.mapValues { it.value.playing } }.distinctUntilChanged().drop(1).collect {
                 if (screen == Screen.Home) refresh()
@@ -142,7 +142,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Дать поиграть [playMinutes] (0 — выключить сразу), потом [offMinutes] без интернета. */
+    /** Let them play for [playMinutes] (0 = block right away), then [offMinutes] offline. */
     fun start(id: String, playMinutes: Int, offMinutes: Int) =
         act(id, blockedAfter = playMinutes == 0) { controller.start(id, playMinutes, offMinutes) }
 
@@ -150,7 +150,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun block(id: String) = act(id, blockedAfter = true) { controller.block(id) }
 
-    /** Без роутера: сдвигаем момент выключения. */
+    /** No router call: just moves the block moment. */
     fun extend(id: String, minutes: Int) {
         viewModelScope.launch(Dispatchers.IO) { controller.extend(id, minutes) }
     }
@@ -196,7 +196,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             busy.update { it + id }
             try {
                 withContext(Dispatchers.IO) { action() }
-                // Показываем новое состояние сразу, потом сверяемся с роутером.
+                // Show the new state right away, then sync with the router.
                 routerState.update { s ->
                     s?.copy(profiles = s.profiles.map { if (it.id == id) it.copy(internetBlocked = blockedAfter) else it })
                 }

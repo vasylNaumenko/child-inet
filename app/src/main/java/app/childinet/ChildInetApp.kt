@@ -18,7 +18,7 @@ class ChildInetApp : Application() {
     }
 }
 
-/** Все синглтоны приложения в одном месте — без DI-фреймворка. */
+/** All app singletons in one place, no DI framework. */
 class AppGraph(app: Application) {
     val storage = Storage(app)
     val routers = RouterProvider(storage)

@@ -4,7 +4,7 @@ import android.content.Context
 import app.childinet.router.RouterException
 import app.childinet.router.RouterException.Reason
 
-/** Текст ошибки для человека, на языке приложения. */
+/** Human-readable error text in the app language. */
 fun Throwable.describe(context: Context): String {
     val e = this as? RouterException ?: return message ?: javaClass.simpleName
     val d = e.detail.orEmpty()

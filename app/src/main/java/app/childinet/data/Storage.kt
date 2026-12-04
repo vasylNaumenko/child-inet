@@ -8,16 +8,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Профиль родительского контроля, как его видели на роутере в последний раз. */
+/** A parental control profile as last seen on the router. */
 data class SavedProfile(val id: String, val name: String)
 
 /**
- * Таймер профиля, две фазы:
- * «играет» — интернет есть до [blockAt], потом выключится на [offMinutes];
- * «отдыхает» — интернета нет до [unblockAt].
+ * A profile timer with two phases:
+ * playing: online until [blockAt], then offline for [offMinutes];
+ * on a break: offline until [unblockAt].
  */
 data class Schedule(
-    /** Начало текущей фазы — от него считается прогресс кольца. */
+    /** Start of the current phase; the countdown ring progress is measured from it. */
     val phaseStart: Long,
     val blockAt: Long? = null,
     val unblockAt: Long? = null,
@@ -27,12 +27,12 @@ data class Schedule(
     val nextAt: Long? get() = blockAt ?: unblockAt
 }
 
-/** Положение слайдеров профиля, запоминается между запусками. */
+/** Slider positions of a profile, remembered between launches. */
 data class Preset(val playMinutes: Int, val offMinutes: Int)
 
 /**
- * Настройки, последний известный список профилей, таймеры и слайдеры.
- * Пишем через commit(): таймеры меняются и из ресиверов, процесс может умереть сразу после.
+ * Settings, the last known profile list, timers and sliders.
+ * Written with commit(): receivers change timers too, and the process may die right after.
  */
 class Storage(context: Context) {
     private val prefs = context.getSharedPreferences("childinet", Context.MODE_PRIVATE)
@@ -52,7 +52,7 @@ class Storage(context: Context) {
 
     fun password(): String? = prefs.getString(K_PASSWORD, null)?.let(SecretBox::decrypt)
 
-    /** Пустой пароль — оставить сохранённый. */
+    /** An empty password keeps the saved one. */
     fun saveRouter(host: String, password: String) {
         val sealed = password.takeIf { it.isNotEmpty() }?.let(SecretBox::encrypt)
         prefs.edit(commit = true) {
@@ -63,7 +63,7 @@ class Storage(context: Context) {
 
     fun nameOf(profileId: String): String = _profiles.value.firstOrNull { it.id == profileId }?.name ?: "#$profileId"
 
-    /** Мастер настройки пройден. У тех, кто настроил роутер до появления мастера, считается пройденным. */
+    /** Setup wizard completed. Installs configured before the wizard existed count as completed. */
     var onboarded: Boolean
         get() = prefs.getBoolean(K_ONBOARDED, hasPassword())
         set(value) = prefs.edit(commit = true) { putBoolean(K_ONBOARDED, value) }
